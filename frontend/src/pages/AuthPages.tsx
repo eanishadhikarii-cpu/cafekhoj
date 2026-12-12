@@ -117,44 +117,46 @@ export const LoginPage: React.FC = () => {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-espresso mb-1">
+            <label htmlFor="login-username" className="block text-xs font-bold uppercase tracking-wider text-espresso mb-1">
               Username or Email
             </label>
             <input
+              id="login-username"
               autoComplete="username"
               type="text"
               required
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="e.g. cafe_owner or user@example.com"
-              className="w-full text-xs p-3 rounded-xl border border-latte focus:outline-none focus:border-caramel bg-cream-50/50 text-espresso"
+              className="w-full text-xs p-3 rounded-xl border border-latte focus:outline-none focus:border-caramel bg-cream-50/50 text-espresso min-h-[44px]"
             />
           </div>
 
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="block text-xs font-bold uppercase tracking-wider text-espresso">
+              <label htmlFor="login-password" className="block text-xs font-bold uppercase tracking-wider text-espresso">
                 Password
               </label>
-              <Link to="/forgot-password" className="text-[11px] text-caramel hover:underline">
+              <Link to="/forgot-password" className="text-[11px] text-caramel hover:underline py-1">
                 Forgot password?
               </Link>
             </div>
             <div className="relative">
               <input
+                id="login-password"
                 autoComplete="current-password"
                 type={showPassword ? 'text' : 'password'}
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full text-xs p-3 pr-12 rounded-xl border border-latte focus:outline-none focus:border-caramel bg-cream-50/50 text-espresso"
+                className="w-full text-xs p-3 pr-12 rounded-xl border border-latte focus:outline-none focus:border-caramel bg-cream-50/50 text-espresso min-h-[44px]"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((visible) => !visible)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute inset-y-0 right-1 px-3 text-subtext hover:text-espresso"
+                className="absolute inset-y-0 right-1 px-3 text-subtext hover:text-espresso min-w-[44px] flex items-center justify-center"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -164,7 +166,7 @@ export const LoginPage: React.FC = () => {
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full py-3 rounded-full text-xs font-bold bg-espresso text-cream hover:bg-espresso-700 transition-colors shadow-warm flex items-center justify-center gap-2"
+            className="w-full py-3 min-h-[44px] rounded-full text-xs font-bold bg-espresso text-cream hover:bg-espresso-700 transition-colors shadow-warm flex items-center justify-center gap-2"
           >
             {isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             <span>{isLoading ? 'Signing In...' : 'Sign In'}</span>

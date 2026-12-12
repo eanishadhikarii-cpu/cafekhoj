@@ -28,7 +28,12 @@ class CafeReviewListCreateView(generics.ListCreateAPIView):
         # Rating filter
         rating = self.request.query_params.get('rating')
         if rating:
-            qs = qs.filter(rating=rating)
+            try:
+                rating_int = int(rating)
+                if 1 <= rating_int <= 5:
+                    qs = qs.filter(rating=rating_int)
+            except (ValueError, TypeError):
+                pass
 
         # Ordering
         sort = self.request.query_params.get('sort', 'newest')

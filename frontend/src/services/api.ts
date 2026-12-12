@@ -4,10 +4,10 @@
 // Automatically normalizes base so both 'https://.../api/v1' and 'https://...' work without duplicate segments.
 const rawApiUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
 function getApiBase(): string {
-  // Vite's relative API route is proxied locally, but Vercel has no /api
-  // backend rewrite. Point production builds at the deployed Django API when
-  // VITE_API_URL is not explicitly configured.
-  if (!rawApiUrl) {
+  // Vite's relative API route is proxied locally, but Vercel/production static
+  // builds have no /api backend rewrite. Point production builds at the
+  // deployed Django API when VITE_API_URL is unset or set to the dev proxy path.
+  if (!rawApiUrl || (import.meta.env.PROD && rawApiUrl.startsWith('/'))) {
     return import.meta.env.PROD
       ? 'https://cafekhoj-api.onrender.com/api/v1'
       : '/api/v1';
@@ -47,16 +47,21 @@ export class ApiError extends Error {
   }
 }
 
+function getDeviceName(): string {
+  return navigator?.userAgent ? navigator.userAgent.substring(0, 80) : 'Web Client';
+}
+
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const url = `${API_BASE}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+  const requestPath = endpoint.split('?')[0];
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'X-Device-Id': getOrCreateDeviceId(),
-    'X-Device-Name': navigator?.userAgent ? navigator.userAgent.substring(0, 80) : 'Web Client',
     ...(options.headers as Record<string, string>),
   };
 
-  const requestPath = endpoint.split('?')[0];
+  if (options.body && !(options.body instanceof FormData) && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+
   const token = PUBLIC_ENDPOINTS_WITHOUT_BEARER.has(requestPath)
     ? null
     : localStorage.getItem('cafekhoj_access_token');
@@ -64,70 +69,101 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     headers['Authorization'] = `Bearer ${token}`;
   }
 
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 60000);
+
   let response: Response;
   try {
     response = await fetch(url, {
       ...options,
       headers,
+      signal: options.signal ?? controller.signal,
     });
   } catch (networkErr: any) {
-    // TypeError: Failed to fetch — network-level failure (no response received)
+    if (networkErr?.name === 'AbortError') {
+      throw new ApiError(
+        'The CafeKhoj server took too long to respond. Please try again in a moment.',
+        0,
+        { network_error: true, timeout: true }
+      );
+    }
+    // TypeError: Failed to fetch — network-level or CORS failure (no response received)
     const msg = networkErr?.message || '';
     if (msg.toLowerCase().includes('failed to fetch') || msg.toLowerCase().includes('networkerror') || msg.toLowerCase().includes('network request failed')) {
       throw new ApiError(
-        'Unable to reach the CafeKhoj server. Please check your internet connection and try again.',
+        'Unable to connect. Please check your internet connection or try again shortly.',
         0,
         { network_error: true }
       );
     }
     throw new ApiError(
-      'A network error occurred. Please try again.',
+      'Unable to connect. Please check your internet connection.',
       0,
       { network_error: true }
     );
+  } finally {
+    window.clearTimeout(timeoutId);
   }
 
   if (response.status === 401 && !endpoint.includes('/auth/login') && !endpoint.includes('/auth/refresh')) {
     // Attempt token refresh
     const refreshToken = localStorage.getItem('cafekhoj_refresh_token');
     if (refreshToken) {
+      let refreshedOk = false;
       try {
-        let refreshRes: Response;
-        try {
-          refreshRes = await fetch(`${API_BASE}/auth/refresh/`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ refresh: refreshToken }),
-          });
-        } catch {
-          throw new Error('network_error');
-        }
+        const refreshRes = await fetch(`${API_BASE}/auth/refresh/`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh: refreshToken }),
+        });
         if (refreshRes.ok) {
           const refreshed = await refreshRes.json();
           const access = refreshed.access as string | undefined;
-          if (!access) {
-            throw new Error('The token refresh response did not include an access token.');
+          if (access) {
+            localStorage.setItem('cafekhoj_access_token', access);
+            // SimpleJWT can rotate refresh tokens. Persist the replacement so the
+            // next refresh does not keep presenting a stale token.
+            if (typeof refreshed.refresh === 'string') {
+              localStorage.setItem('cafekhoj_refresh_token', refreshed.refresh);
+            }
+            headers['Authorization'] = `Bearer ${access}`;
+            refreshedOk = true;
           }
-          localStorage.setItem('cafekhoj_access_token', access);
-          // SimpleJWT can rotate refresh tokens. Persist the replacement so the
-          // next refresh does not keep presenting a stale token.
-          if (typeof refreshed.refresh === 'string') {
-            localStorage.setItem('cafekhoj_refresh_token', refreshed.refresh);
-          }
-          headers['Authorization'] = `Bearer ${access}`;
-          const retryRes = await fetch(url, { ...options, headers });
-          if (!retryRes.ok) {
-            const errData = await retryRes.json().catch(() => ({}));
-            throw new ApiError(errData.detail || errData.error || 'Request failed', retryRes.status, errData);
-          }
-          return retryRes.json();
         }
-      } catch (e) {
-        // Clear expired tokens
-        localStorage.removeItem('cafekhoj_access_token');
-        localStorage.removeItem('cafekhoj_refresh_token');
-        localStorage.removeItem('cafekhoj_user');
+      } catch {
+        // Network error during refresh — preserve tokens and report connectivity issue
+        throw new ApiError(
+          'Unable to connect. Please check your internet connection.',
+          0,
+          { network_error: true }
+        );
       }
+
+      if (refreshedOk) {
+        let retryRes: Response;
+        try {
+          retryRes = await fetch(url, { ...options, headers });
+        } catch {
+          throw new ApiError(
+            'Unable to connect. Please check your internet connection.',
+            0,
+            { network_error: true }
+          );
+        }
+        if (!retryRes.ok) {
+          const errData = await retryRes.json().catch(() => ({}));
+          throw new ApiError(errData.detail || errData.error || 'Request failed', retryRes.status, errData);
+        }
+        if (retryRes.status === 204) {
+          return {} as T;
+        }
+        return retryRes.json();
+      }
+
+      // Refresh token rejected/expired — clear stored credentials
+      localStorage.removeItem('cafekhoj_access_token');
+      localStorage.removeItem('cafekhoj_refresh_token');
+      localStorage.removeItem('cafekhoj_user');
     }
   }
 
@@ -147,7 +183,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     }
     if (!message) {
       if (response.status === 500) message = 'The server encountered an error. Please try again in a moment.';
-      else if (response.status === 502 || response.status === 503 || response.status === 504) message = 'The CafeKhoj server is temporarily unavailable. Please try again shortly.';
+      else if (response.status === 502 || response.status === 503 || response.status === 504) message = 'The CafeKhoj server is temporarily unavailable. Please try again.';
       else if (response.status === 401) message = 'Your session has expired. Please sign in again.';
       else if (response.status === 403) message = 'Access denied.';
       else message = 'An unexpected error occurred.';
@@ -164,7 +200,15 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
 export const api = {
   // Auth & OTP
-  login: (data: any) => request<any>('/auth/login/', { method: 'POST', body: JSON.stringify(data) }),
+  login: (data: any) =>
+    request<any>('/auth/login/', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...data,
+        device_id: getOrCreateDeviceId(),
+        device_name: getDeviceName(),
+      }),
+    }),
   register: (data: any) => request<any>('/auth/register/', { method: 'POST', body: JSON.stringify(data) }),
   verifyOTP: (email: string, code: string) => request<any>('/auth/verify-otp/', { method: 'POST', body: JSON.stringify({ email, code }) }),
   resendOTP: (email: string) => request<any>('/auth/resend-otp/', { method: 'POST', body: JSON.stringify({ email }) }),
@@ -175,7 +219,8 @@ export const api = {
   updateMe: (data: any) => request<any>('/auth/me/', { method: 'PATCH', body: JSON.stringify(data) }),
 
   // Operator Device Sessions
-  getOperatorDevices: () => request<any[]>('/auth/devices/'),
+  getOperatorDevices: () =>
+    request<any[]>(`/auth/devices/?device_id=${encodeURIComponent(getOrCreateDeviceId())}`),
   deauthorizeDevice: (id: number) => request<any>(`/auth/devices/${id}/deauthorize/`, { method: 'POST' }),
 
   // Cafes
@@ -288,17 +333,21 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-  importCafesCSV: (formData: FormData) => {
+  importCafesCSV: async (formData: FormData) => {
     const token = localStorage.getItem('cafekhoj_access_token');
-    return fetch(`${API_BASE}/admin-api/import/`, {
-      method: 'POST',
-      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: formData,
-    }).then(async (res) => {
-      const data = await res.json();
-      if (!res.ok) throw new ApiError(data.error || 'Import failed', res.status, data);
-      return data;
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}/admin-api/import/`, {
+        method: 'POST',
+        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: formData,
+      });
+    } catch {
+      throw new ApiError('Unable to connect. Please check your internet connection.', 0, { network_error: true });
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(data.error || 'Import failed', res.status, data);
+    return data;
   },
   importCafesCSVText: (csv_text: string, dry_run = false) =>
     request<any>('/admin-api/import/', {

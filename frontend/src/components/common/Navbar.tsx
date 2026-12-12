@@ -151,7 +151,7 @@ export const Navbar: React.FC<{ onOpenSearch?: () => void }> = ({ onOpenSearch }
             <button
               type="button"
               onClick={() => onOpenSearch ? onOpenSearch() : navigate('/explore')}
-              className="p-2 sm:px-3 sm:py-2 rounded-full text-espresso hover:text-caramel bg-white border border-latte shadow-xs hover:border-caramel/50 transition-all flex items-center gap-1.5 text-xs font-medium min-h-[38px] min-w-[38px] justify-center"
+              className="p-2 sm:px-3 sm:py-2 rounded-full text-espresso hover:text-caramel bg-white border border-latte shadow-xs hover:border-caramel/50 transition-all flex items-center gap-1.5 text-xs font-medium min-h-[44px] min-w-[44px] justify-center"
               title="Search cafes, coffee, foods"
               aria-label="Search"
             >
@@ -162,7 +162,7 @@ export const Navbar: React.FC<{ onOpenSearch?: () => void }> = ({ onOpenSearch }
             {/* Saved Favourites */}
             <Link
               to="/profile/favourites"
-              className="p-2 rounded-full text-espresso hover:text-rose-500 bg-white border border-latte shadow-xs hover:border-rose-200 transition-colors relative min-h-[38px] min-w-[38px] flex items-center justify-center"
+              className="p-2 rounded-full text-espresso hover:text-rose-500 bg-white border border-latte shadow-xs hover:border-rose-200 transition-colors relative min-h-[44px] min-w-[44px] flex items-center justify-center"
               title="Saved Cafes"
               aria-label="Saved Cafes"
             >
@@ -291,7 +291,7 @@ export const Navbar: React.FC<{ onOpenSearch?: () => void }> = ({ onOpenSearch }
           />
 
           {/* Drawer Sheet */}
-          <div className="relative z-50 bg-white rounded-t-3xl border-t border-latte shadow-warm-2xl max-h-[85vh] overflow-y-auto p-5 sm:p-6 space-y-5 animate-slide-up">
+          <div className="relative z-50 bg-white rounded-t-3xl border-t border-latte shadow-warm-2xl max-h-[85vh] overflow-y-auto p-5 pb-8 sm:p-6 sm:pb-8 space-y-5 animate-slide-up">
             {/* Sheet Handle */}
             <div className="w-12 h-1.5 rounded-full bg-latte mx-auto -mt-1 mb-2" />
 

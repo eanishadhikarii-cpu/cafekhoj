@@ -33,13 +33,13 @@ export const Footer: React.FC = () => {
             <h4 className="font-serif text-sm font-bold text-cream uppercase tracking-wider mb-4">
               Explore
             </h4>
-            <ul className="space-y-2.5 text-xs text-latte-200">
-              <li><Link to="/explore" className="hover:text-caramel transition-colors">All Cafes</Link></li>
-              <li><Link to="/map" className="hover:text-caramel transition-colors">Interactive Map</Link></li>
-              <li><Link to="/categories/coffee-lovers" className="hover:text-caramel transition-colors">Specialty Coffee</Link></li>
-              <li><Link to="/categories/study-session" className="hover:text-caramel transition-colors">Study with Wi-Fi</Link></li>
-              <li><Link to="/categories/date-night" className="hover:text-caramel transition-colors">Date Night Spots</Link></li>
-              <li><Link to="/collections" className="hover:text-caramel transition-colors">Curated Collections</Link></li>
+            <ul className="space-y-1 text-xs text-latte-200">
+              <li><Link to="/explore" className="inline-block py-1 hover:text-caramel transition-colors">All Cafes</Link></li>
+              <li><Link to="/map" className="inline-block py-1 hover:text-caramel transition-colors">Interactive Map</Link></li>
+              <li><Link to="/categories/coffee-lovers" className="inline-block py-1 hover:text-caramel transition-colors">Specialty Coffee</Link></li>
+              <li><Link to="/categories/study-session" className="inline-block py-1 hover:text-caramel transition-colors">Study with Wi-Fi</Link></li>
+              <li><Link to="/categories/date-night" className="inline-block py-1 hover:text-caramel transition-colors">Date Night Spots</Link></li>
+              <li><Link to="/collections" className="inline-block py-1 hover:text-caramel transition-colors">Curated Collections</Link></li>
             </ul>
           </div>
 
@@ -48,11 +48,11 @@ export const Footer: React.FC = () => {
             <h4 className="font-serif text-sm font-bold text-cream uppercase tracking-wider mb-4">
               Locations
             </h4>
-            <ul className="space-y-2.5 text-xs text-latte-200">
-              <li><Link to="/locations/birtamode" className="hover:text-caramel transition-colors">Cafes in Birtamode</Link></li>
-              <li><Link to="/locations/damak" className="hover:text-caramel transition-colors">Cafes in Damak</Link></li>
-              <li><Link to="/locations/jhapa" className="hover:text-caramel transition-colors">Jhapa District Guide</Link></li>
-              <li><Link to="/collections/study-friendly-birtamode" className="hover:text-caramel transition-colors">Student Friendly Hubs</Link></li>
+            <ul className="space-y-1 text-xs text-latte-200">
+              <li><Link to="/locations/birtamode" className="inline-block py-1 hover:text-caramel transition-colors">Cafes in Birtamode</Link></li>
+              <li><Link to="/locations/damak" className="inline-block py-1 hover:text-caramel transition-colors">Cafes in Damak</Link></li>
+              <li><Link to="/locations/jhapa" className="inline-block py-1 hover:text-caramel transition-colors">Jhapa District Guide</Link></li>
+              <li><Link to="/collections/study-friendly-birtamode" className="inline-block py-1 hover:text-caramel transition-colors">Student Friendly Hubs</Link></li>
             </ul>
           </div>
 
@@ -61,14 +61,14 @@ export const Footer: React.FC = () => {
             <h4 className="font-serif text-sm font-bold text-cream uppercase tracking-wider mb-4">
               For Businesses
             </h4>
-            <ul className="space-y-2.5 text-xs text-latte-200">
-              <li><Link to="/business" className="hover:text-caramel transition-colors">Merchant Portal</Link></li>
-              <li><Link to="/business/claim" className="hover:text-caramel transition-colors font-semibold text-caramel">Claim Your Listing</Link></li>
-              <li><Link to="/business/billing" className="hover:text-caramel transition-colors">Plans & Pricing</Link></li>
-              <li><Link to="/about" className="hover:text-caramel transition-colors">About CafeKhoj</Link></li>
-              <li><Link to="/contact" className="hover:text-caramel transition-colors">Contact Support</Link></li>
-              <li><Link to="/privacy" className="hover:text-caramel transition-colors">Privacy Policy</Link></li>
-              <li><Link to="/terms" className="hover:text-caramel transition-colors">Terms of Service</Link></li>
+            <ul className="space-y-1 text-xs text-latte-200">
+              <li><Link to="/business" className="inline-block py-1 hover:text-caramel transition-colors">Merchant Portal</Link></li>
+              <li><Link to="/business/claim" className="inline-block py-1 hover:text-caramel transition-colors font-semibold text-caramel">Claim Your Listing</Link></li>
+              <li><Link to="/business/billing" className="inline-block py-1 hover:text-caramel transition-colors">Plans & Pricing</Link></li>
+              <li><Link to="/about" className="inline-block py-1 hover:text-caramel transition-colors">About CafeKhoj</Link></li>
+              <li><Link to="/contact" className="inline-block py-1 hover:text-caramel transition-colors">Contact Support</Link></li>
+              <li><Link to="/privacy" className="inline-block py-1 hover:text-caramel transition-colors">Privacy Policy</Link></li>
+              <li><Link to="/terms" className="inline-block py-1 hover:text-caramel transition-colors">Terms of Service</Link></li>
             </ul>
           </div>
         </div>

@@ -28,6 +28,12 @@ export const HomePage: React.FC = () => {
   const [recentReviews, setRecentReviews] = useState<Review[]>([]);
   const [selectedMapCafe, setSelectedMapCafe] = useState<Cafe | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    document.title = 'CafeKhoj — Find Your Vibe. Discover Your Cafe.';
+  }, []);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia('(min-width: 768px) and (prefers-reduced-motion: no-preference)');
@@ -40,14 +46,15 @@ export const HomePage: React.FC = () => {
     const loadHomeData = async () => {
       try {
         setIsLoading(true);
-        // Load cafes in selected city
-        const cafesRes = await api.getCafes({ city: selectedCity, page_size: 8 });
+        setErrorMsg(null);
+        // Load cafes and categories in parallel for faster initial load
+        const [cafesRes, catRes] = await Promise.all([
+          api.getCafes({ city: selectedCity, page_size: 8 }),
+          api.getCategories(),
+        ]);
         const cafesList = cafesRes.results || cafesRes;
         setPopularCafes(cafesList);
         if (cafesList.length > 0) setSelectedMapCafe(cafesList[0]);
-
-        // Load categories
-        const catRes = await api.getCategories();
         setCategories(catRes);
 
         // Load recent reviews from the first cafe if available
@@ -55,15 +62,16 @@ export const HomePage: React.FC = () => {
           const revRes = await api.getCafeReviews(cafesList[0].id, { page_size: '4' });
           setRecentReviews(revRes.results || revRes);
         }
-      } catch (err) {
+      } catch (err: any) {
         console.error('Error loading homepage:', err);
+        setErrorMsg(err?.message || 'Unable to load cafes right now. Please try again.');
       } finally {
         setIsLoading(false);
       }
     };
 
     loadHomeData();
-  }, [selectedCity]);
+  }, [selectedCity, reloadKey]);
 
   const handleHeroSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -196,11 +204,40 @@ export const HomePage: React.FC = () => {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
-          {popularCafes.slice(0, 4).map((cafe) => (
-            <CafeCard key={cafe.id} cafe={cafe} />
-          ))}
-        </div>
+        {errorMsg ? (
+          <div className="bg-white rounded-3xl p-8 text-center border border-rose-200 shadow-warm max-w-lg mx-auto">
+            <p className="text-sm font-semibold text-espresso">{errorMsg}</p>
+            <button
+              type="button"
+              onClick={() => setReloadKey((k) => k + 1)}
+              className="mt-4 px-5 py-2.5 min-h-[44px] rounded-full text-xs font-bold bg-caramel text-white hover:bg-caramel-600 transition-colors shadow-warm"
+            >
+              Retry Loading Cafes
+            </button>
+          </div>
+        ) : isLoading ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
+            {[1, 2, 3, 4].map((n) => (
+              <div key={n} className="h-72 rounded-3xl bg-cream-200/60 animate-pulse border border-latte/40" />
+            ))}
+          </div>
+        ) : popularCafes.length === 0 ? (
+          <div className="bg-white rounded-3xl p-8 text-center border border-latte shadow-warm max-w-lg mx-auto">
+            <p className="text-sm font-semibold text-espresso">No featured cafes found in {selectedCity} yet.</p>
+            <Link
+              to="/explore"
+              className="mt-4 inline-flex items-center justify-center px-5 py-2.5 min-h-[44px] rounded-full text-xs font-bold bg-caramel text-white"
+            >
+              Explore All Cafes
+            </Link>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
+            {popularCafes.slice(0, 4).map((cafe) => (
+              <CafeCard key={cafe.id} cafe={cafe} />
+            ))}
+          </div>
+        )}
       </section>
 
       {/* E. Explore by Mood */}

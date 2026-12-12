@@ -316,6 +316,7 @@ REST_FRAMEWORK = {
         'rest_framework.filters.OrderingFilter',
     ),
     'NON_FIELD_ERRORS_KEY': 'error',
+    'EXCEPTION_HANDLER': 'core.exceptions.cafekhoj_exception_handler',
     'DEFAULT_THROTTLE_RATES': {
         'password_reset_request': '5/hour',
         'password_reset_confirm': '10/hour',

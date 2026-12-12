@@ -155,11 +155,16 @@ class CafeDetailView(views.APIView):
 
     def get(self, request, slug):
         # Allow platform admin or cafe operators to view unpublished cafes
-        cafe = get_object_or_404(
+        base_qs = (
             Cafe.objects.select_related('location')
-            .prefetch_related('categories', 'facilities', 'photos', 'opening_hours', 'menu_categories__items'),
-            slug=slug
+            .prefetch_related('categories', 'facilities', 'photos', 'opening_hours', 'menu_categories__items')
         )
+        if slug.isdigit():
+            cafe = base_qs.filter(Q(slug=slug) | Q(pk=int(slug))).first()
+            if cafe is None:
+                return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+        else:
+            cafe = get_object_or_404(base_qs, slug=slug)
 
         if cafe.publication_status != 'published':
             can_view = False

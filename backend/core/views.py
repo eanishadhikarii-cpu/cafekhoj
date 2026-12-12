@@ -38,21 +38,35 @@ def get_client_ip(request):
 def get_device_identifier(request):
     """
     Extracts a stable client-provided or fingerprint-derived device identifier.
+    Accepts body/query parameters as well as X-Device-Id headers so browser
+    clients avoid unnecessary CORS preflight headers.
     """
-    device_id = request.headers.get('X-Device-Id') or request.META.get('HTTP_X_DEVICE_ID')
+    device_id = None
+    data = getattr(request, 'data', None)
+    if isinstance(data, dict):
+        device_id = data.get('device_id')
+    if not device_id and hasattr(request, 'query_params'):
+        device_id = request.query_params.get('device_id')
+    if not device_id:
+        device_id = request.headers.get('X-Device-Id') or request.META.get('HTTP_X_DEVICE_ID')
     if not device_id:
         # Construct fallback fingerprint from IP + User Agent
         raw = f"{get_client_ip(request)}-{request.META.get('HTTP_USER_AGENT', 'unknown')}"
         device_id = hashlib.sha256(raw.encode('utf-8')).hexdigest()[:32]
-    return device_id.strip()
+    return str(device_id).strip()
 
 
 def get_device_name(request):
-    name = request.headers.get('X-Device-Name') or request.META.get('HTTP_X_DEVICE_NAME')
+    name = None
+    data = getattr(request, 'data', None)
+    if isinstance(data, dict):
+        name = data.get('device_name')
+    if not name:
+        name = request.headers.get('X-Device-Name') or request.META.get('HTTP_X_DEVICE_NAME')
     if not name:
         ua = request.META.get('HTTP_USER_AGENT', 'Browser / Mobile Client')
         name = ua[:80]
-    return name.strip()
+    return str(name).strip()[:255]
 
 
 # -------------------------------------------------------------
@@ -114,10 +128,12 @@ def health_check(request):
     try:
         connection.ensure_connection()
         db_status = 'connected'
-    except Exception as e:
+    except Exception:
+        logger.exception('Database health check failed')
+        from django.conf import settings
         return JsonResponse({
             'status': 'unhealthy',
-            'database': f'error: {str(e)}',
+            'database': 'unavailable' if not settings.DEBUG else 'connection_error',
             'service': 'cafekhoj-api'
         }, status=503)
 
@@ -297,8 +313,16 @@ class LoginView(views.APIView):
     permission_classes = [permissions.AllowAny]
 
     def post(self, request):
-        username = request.data.get('username', '').strip()
-        password = request.data.get('password', '')
+        if not isinstance(request.data, dict):
+            return Response(
+                {'error': 'Invalid request payload.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        raw_username = request.data.get('username')
+        raw_password = request.data.get('password')
+        username = raw_username.strip() if isinstance(raw_username, str) else ''
+        password = raw_password if isinstance(raw_password, str) else ''
 
         if not username or not password:
             return Response(

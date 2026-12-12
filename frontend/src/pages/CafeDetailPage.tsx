@@ -21,6 +21,8 @@ export const CafeDetailPage: React.FC = () => {
   const [cafe, setCafe] = useState<Cafe | null>(null);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [activeTab, setActiveTab] = useState<'overview' | 'menu' | 'reviews' | 'photos' | 'location'>('overview');
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
   const [isFavourited, setIsFavourited] = useState(false);
@@ -31,6 +33,7 @@ export const CafeDetailPage: React.FC = () => {
     const fetchCafe = async () => {
       try {
         setIsLoading(true);
+        setErrorMsg(null);
         const data = await api.getCafeBySlug(slug);
         setCafe(data);
         setIsFavourited(!!data.is_favourited);
@@ -41,14 +44,66 @@ export const CafeDetailPage: React.FC = () => {
         // Load reviews
         const revRes = await api.getCafeReviews(data.id);
         setReviews(revRes.results || revRes);
-      } catch (err) {
+      } catch (err: any) {
         console.error('Error fetching cafe detail:', err);
+        if (err?.status !== 404) {
+          setErrorMsg(err?.message || 'Unable to load cafe details. Please try again.');
+        }
       } finally {
         setIsLoading(false);
       }
     };
     fetchCafe();
-  }, [slug]);
+  }, [slug, reloadKey]);
+
+  useEffect(() => {
+    if (!cafe) return;
+    const cityLabel = cafe.location?.city ? `, ${cafe.location.city}` : '';
+    document.title = `${cafe.name}${cityLabel} — CafeKhoj`;
+    const metaDesc = document.querySelector('meta[name="description"]');
+    if (metaDesc) {
+      metaDesc.setAttribute(
+        'content',
+        cafe.tagline || cafe.description?.slice(0, 155) || `${cafe.name} at ${cafe.address}${cityLabel} on CafeKhoj.`
+      );
+    }
+
+    const scriptId = 'cafekhoj-localbusiness-jsonld';
+    let scriptEl = document.getElementById(scriptId) as HTMLScriptElement | null;
+    if (!scriptEl) {
+      scriptEl = document.createElement('script');
+      scriptEl.id = scriptId;
+      scriptEl.type = 'application/ld+json';
+      document.head.appendChild(scriptEl);
+    }
+    const ldData: Record<string, any> = {
+      '@context': 'https://schema.org',
+      '@type': 'CafeOrCoffeeShop',
+      name: cafe.name,
+      url: window.location.href,
+      address: {
+        '@type': 'PostalAddress',
+        streetAddress: cafe.address,
+        addressLocality: cafe.location?.city || 'Jhapa',
+        addressCountry: 'NP',
+      },
+    };
+    if (cafe.cover_image_url) ldData.image = cafe.cover_image_url;
+    if (cafe.phone) ldData.telephone = cafe.phone;
+    if (cafe.description) ldData.description = cafe.description;
+    if (cafe.latitude && cafe.longitude) {
+      ldData.geo = {
+        '@type': 'GeoCoordinates',
+        latitude: cafe.latitude,
+        longitude: cafe.longitude,
+      };
+    }
+    scriptEl.textContent = JSON.stringify(ldData);
+
+    return () => {
+      document.getElementById(scriptId)?.remove();
+    };
+  }, [cafe]);
 
   const handleToggleFav = async () => {
     if (!cafe) return;
@@ -96,12 +151,28 @@ export const CafeDetailPage: React.FC = () => {
     );
   }
 
+  if (errorMsg) {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-20 text-center">
+        <h2 className="font-serif text-2xl font-bold text-espresso">Unable to load cafe</h2>
+        <p className="text-xs text-subtext mt-2">{errorMsg}</p>
+        <button
+          type="button"
+          onClick={() => setReloadKey((k) => k + 1)}
+          className="mt-4 inline-flex items-center justify-center px-5 py-2.5 min-h-[44px] rounded-full text-xs font-bold bg-caramel text-white"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
   if (!cafe) {
     return (
       <div className="max-w-xl mx-auto px-4 py-20 text-center">
         <h2 className="font-serif text-2xl font-bold text-espresso">Cafe not found</h2>
         <p className="text-xs text-subtext mt-2">The cafe listing you are looking for may have moved or been updated.</p>
-        <Link to="/explore" className="mt-4 inline-block px-5 py-2 rounded-full text-xs font-bold bg-caramel text-white">
+        <Link to="/explore" className="mt-4 inline-flex items-center justify-center px-5 py-2.5 min-h-[44px] rounded-full text-xs font-bold bg-caramel text-white">
           Explore All Cafes
         </Link>
       </div>

@@ -7,9 +7,8 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 from django.conf import settings
-from django.utils.text import slugify
 
-from core.models import User, Location
+from core.models import Location
 from cafes.models import Category, Facility, Cafe, CafeFacility, CafePhoto, OpeningHour, MenuItem, MenuCategory
 from reviews.models import Review
 from business.models import Promotion

@@ -18,6 +18,8 @@ export const ExplorePage: React.FC = () => {
   const [categories, setCategories] = useState<Category[]>([]);
   const [facilities, setFacilities] = useState<Facility[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [showMap, setShowMap] = useState(false);
   const [selectedMapCafe, setSelectedMapCafe] = useState<Cafe | null>(null);
@@ -44,6 +46,7 @@ export const ExplorePage: React.FC = () => {
     const fetchCafes = async () => {
       try {
         setIsLoading(true);
+        setErrorMsg(null);
         const params: Record<string, string> = {};
         if (search) params.search = search;
         if (city) params.city = city;
@@ -62,15 +65,16 @@ export const ExplorePage: React.FC = () => {
         const list = res.results || res;
         setCafes(list);
         if (list.length > 0) setSelectedMapCafe(list[0]);
-      } catch (err) {
+      } catch (err: any) {
         console.error('Failed to load cafes:', err);
+        setErrorMsg(err?.message || 'Unable to load cafes. Please check your connection and try again.');
       } finally {
         setIsLoading(false);
       }
     };
 
     fetchCafes();
-  }, [searchParams, userCoords]);
+  }, [searchParams, userCoords, reloadKey]);
 
   const updateFilter = (key: string, value: string) => {
     const newParams = new URLSearchParams(searchParams);
@@ -132,7 +136,7 @@ export const ExplorePage: React.FC = () => {
               type="button"
               onClick={handleNearMeClick}
               disabled={isLocating}
-              className="px-3.5 py-2.5 rounded-2xl text-xs font-bold text-espresso bg-cream-100 hover:bg-latte-200 border border-latte transition-colors flex items-center gap-1.5 whitespace-nowrap"
+              className="px-3.5 py-2.5 min-h-[44px] rounded-2xl text-xs font-bold text-espresso bg-cream-100 hover:bg-latte-200 border border-latte transition-colors flex items-center gap-1.5 whitespace-nowrap"
             >
               <Navigation className={`w-3.5 h-3.5 text-caramel ${isLocating ? 'animate-spin' : ''}`} />
               <span>Nearest to Me</span>
@@ -141,7 +145,7 @@ export const ExplorePage: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowMap(!showMap)}
-              className={`px-3.5 py-2.5 rounded-2xl text-xs font-bold border transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+              className={`px-3.5 py-2.5 min-h-[44px] rounded-2xl text-xs font-bold border transition-colors flex items-center gap-1.5 whitespace-nowrap ${
                 showMap
                   ? 'bg-caramel text-white border-caramel'
                   : 'bg-white text-espresso border-latte hover:bg-cream-100'
@@ -329,6 +333,18 @@ export const ExplorePage: React.FC = () => {
               <Loader2 className="w-8 h-8 text-caramel animate-spin mx-auto mb-3" />
               <p className="text-sm font-semibold text-espresso">Loading curated cafes...</p>
             </div>
+          ) : errorMsg ? (
+            <div className="bg-white rounded-3xl p-10 text-center border border-rose-200 shadow-warm max-w-lg mx-auto">
+              <h3 className="font-serif text-xl font-bold text-espresso">Unable to load cafes</h3>
+              <p className="text-xs text-subtext mt-1.5 leading-relaxed">{errorMsg}</p>
+              <button
+                type="button"
+                onClick={() => setReloadKey((k) => k + 1)}
+                className="mt-5 px-5 py-2.5 min-h-[44px] rounded-full text-xs font-bold bg-caramel text-white hover:bg-caramel-600 transition-colors shadow-warm"
+              >
+                Retry
+              </button>
+            </div>
           ) : cafes.length === 0 ? (
             <div className="bg-white rounded-3xl p-12 text-center border border-latte shadow-warm max-w-lg mx-auto">
               <Sparkles className="w-10 h-10 text-caramel/50 mx-auto mb-3" />
@@ -339,7 +355,7 @@ export const ExplorePage: React.FC = () => {
               <button
                 type="button"
                 onClick={clearAllFilters}
-                className="mt-5 px-5 py-2.5 rounded-full text-xs font-bold bg-caramel text-white hover:bg-caramel-600 transition-colors shadow-warm"
+                className="mt-5 px-5 py-2.5 min-h-[44px] rounded-full text-xs font-bold bg-caramel text-white hover:bg-caramel-600 transition-colors shadow-warm"
               >
                 Reset All Filters
               </button>

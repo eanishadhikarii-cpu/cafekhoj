@@ -17,7 +17,7 @@ class UserSerializer(serializers.ModelSerializer):
             'role', 'operator_relationship', 'phone', 'avatar_url',
             'bio', 'is_email_verified', 'created_at'
         ]
-        read_only_fields = ['id', 'role', 'is_email_verified', 'created_at']
+        read_only_fields = ['id', 'username', 'email', 'role', 'is_email_verified', 'created_at']
 
 
 class PasswordResetRequestSerializer(serializers.Serializer):
@@ -45,6 +45,7 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
 
 
 class RegisterSerializer(serializers.ModelSerializer):
+    email = serializers.EmailField(required=True)
     password = serializers.CharField(write_only=True, min_length=8)
     confirm_password = serializers.CharField(write_only=True, min_length=8, required=False)
     terms_accepted = serializers.BooleanField(write_only=True, default=True)
@@ -57,6 +58,20 @@ class RegisterSerializer(serializers.ModelSerializer):
             'first_name', 'last_name', 'phone', 'role',
             'operator_relationship', 'terms_accepted'
         ]
+
+    def validate_email(self, value):
+        normalized = value.strip().lower()
+        if User.objects.filter(email__iexact=normalized).exists():
+            raise serializers.ValidationError("An account with this email address already exists.")
+        return normalized
+
+    def validate_username(self, value):
+        cleaned = value.strip()
+        if not cleaned:
+            raise serializers.ValidationError("Username is required.")
+        if User.objects.filter(username__iexact=cleaned).exists():
+            raise serializers.ValidationError("This username is already taken.")
+        return cleaned
 
     def validate(self, attrs):
         password = attrs.get('password')

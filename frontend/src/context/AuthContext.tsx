@@ -19,7 +19,13 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(() => {
     const saved = localStorage.getItem('cafekhoj_user');
-    return saved ? JSON.parse(saved) : null;
+    if (!saved) return null;
+    try {
+      return JSON.parse(saved);
+    } catch {
+      localStorage.removeItem('cafekhoj_user');
+      return null;
+    }
   });
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('cafekhoj_access_token'));
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -31,9 +37,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const freshUser = await api.getMe();
           setUser(freshUser);
           localStorage.setItem('cafekhoj_user', JSON.stringify(freshUser));
-        } catch {
-          // Token expired or invalid
-          logout();
+        } catch (err: any) {
+          // Only clear session on explicit auth rejection, not transient network/5xx outages
+          if (err?.status === 401 || err?.status === 403) {
+            logout();
+          }
         }
       }
       setIsLoading(false);
