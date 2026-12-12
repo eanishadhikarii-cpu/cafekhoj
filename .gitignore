@@ -8,7 +8,11 @@ db.sqlite3
 /backend/staticfiles/
 # Ignore all .env files at any depth — never commit secrets
 .env
+.env.*
 **/.env
+**/.env.*
+!.env.example
+!**/.env.example
 venv/
 .venv/
 .pytest_cache/

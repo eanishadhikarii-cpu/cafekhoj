@@ -1,4 +1,5 @@
 import os
+import secrets
 import sys
 from pathlib import Path
 from datetime import timedelta
@@ -21,15 +22,33 @@ IS_COLLECTSTATIC = 'collectstatic' in sys.argv
 # Set DEBUG=True explicitly in your local .env for development.
 DEBUG = os.getenv('DEBUG', 'False').lower() in ('true', '1', 't')
 
-_DEFAULT_DEV_KEY = 'cafekhoj-dev-insecure-key-2026-production-ready'
-SECRET_KEY = os.getenv('SECRET_KEY', _DEFAULT_DEV_KEY)
+_PLACEHOLDER_PREFIXES = (
+    'change-me',
+    'your-',
+    'cafekhoj-dev-insecure',
+    'django-insecure-',
+    '${{',
+    '<',
+)
 
-# Refuse to start in production with the known development key.
-if not DEBUG and SECRET_KEY == _DEFAULT_DEV_KEY:
-    raise RuntimeError(
-        "SECRET_KEY must be set to a secure random value in production. "
-        "Generate one with: python -c \"import secrets; print(secrets.token_urlsafe(50))\""
-    )
+def _is_placeholder_secret(value: str) -> bool:
+    lowered = value.lower()
+    return any(lowered.startswith(prefix) or prefix in lowered for prefix in _PLACEHOLDER_PREFIXES)
+
+
+SECRET_KEY = os.getenv('SECRET_KEY', '').strip()
+
+# Refuse to start in production without a strong, non-placeholder SECRET_KEY.
+if not DEBUG and not IS_COLLECTSTATIC and not IS_TESTING:
+    if not SECRET_KEY or len(SECRET_KEY) < 32 or _is_placeholder_secret(SECRET_KEY):
+        raise RuntimeError(
+            "SECRET_KEY must be set via environment variable to a secure random value "
+            "(at least 32 characters) in production (DEBUG=False). "
+            "Generate one with: python -c \"import secrets; print(secrets.token_urlsafe(50))\""
+        )
+elif not SECRET_KEY or _is_placeholder_secret(SECRET_KEY):
+    # Ephemeral runtime key for local dev/testing/collectstatic when no .env key is provided.
+    SECRET_KEY = secrets.token_urlsafe(50)
 
 ALLOWED_HOSTS = [
     host.strip()
@@ -142,6 +161,19 @@ def configure_database(
     Robustly handles bracketed domain hostnames and passwords with special characters.
     """
     url_str = (database_url or '').strip()
+
+    if is_testing:
+        # Keep automated test runs isolated from remote/production Supabase databases
+        # unless an explicit TEST_DATABASE_URL is configured for CI.
+        test_db_url = os.getenv('TEST_DATABASE_URL', '').strip()
+        if not test_db_url:
+            return {
+                'default': {
+                    'ENGINE': 'django.db.backends.sqlite3',
+                    'NAME': ':memory:',
+                }
+            }
+        url_str = test_db_url
 
     if url_str.startswith('postgres://') or url_str.startswith('postgresql://'):
         import re
@@ -397,9 +429,14 @@ CSRF_TRUSTED_ORIGINS = [
 # These are all False by default so local development works over plain HTTP.
 # Set each to True via environment variables on your production host.
 
+_DEFAULT_PROD_SECURE = 'True' if (not DEBUG and not IS_TESTING) else 'False'
+
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = 'DENY'
 SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'False').lower() in ('true', '1', 't')
-SESSION_COOKIE_SECURE = os.getenv('SESSION_COOKIE_SECURE', 'False').lower() in ('true', '1', 't')
-CSRF_COOKIE_SECURE = os.getenv('CSRF_COOKIE_SECURE', 'False').lower() in ('true', '1', 't')
+SESSION_COOKIE_SECURE = os.getenv('SESSION_COOKIE_SECURE', _DEFAULT_PROD_SECURE).lower() in ('true', '1', 't')
+CSRF_COOKIE_SECURE = os.getenv('CSRF_COOKIE_SECURE', _DEFAULT_PROD_SECURE).lower() in ('true', '1', 't')
 SECURE_HSTS_SECONDS = int(os.getenv('SECURE_HSTS_SECONDS', '0'))
 SECURE_HSTS_INCLUDE_SUBDOMAINS = os.getenv('SECURE_HSTS_INCLUDE_SUBDOMAINS', 'False').lower() in ('true', '1', 't')
 SECURE_HSTS_PRELOAD = os.getenv('SECURE_HSTS_PRELOAD', 'False').lower() in ('true', '1', 't')
