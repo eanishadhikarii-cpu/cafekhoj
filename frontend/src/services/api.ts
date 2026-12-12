@@ -64,21 +64,44 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const response = await fetch(url, {
-    ...options,
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...options,
+      headers,
+    });
+  } catch (networkErr: any) {
+    // TypeError: Failed to fetch — network-level failure (no response received)
+    const msg = networkErr?.message || '';
+    if (msg.toLowerCase().includes('failed to fetch') || msg.toLowerCase().includes('networkerror') || msg.toLowerCase().includes('network request failed')) {
+      throw new ApiError(
+        'Unable to reach the CafeKhoj server. Please check your internet connection and try again.',
+        0,
+        { network_error: true }
+      );
+    }
+    throw new ApiError(
+      'A network error occurred. Please try again.',
+      0,
+      { network_error: true }
+    );
+  }
 
   if (response.status === 401 && !endpoint.includes('/auth/login') && !endpoint.includes('/auth/refresh')) {
     // Attempt token refresh
     const refreshToken = localStorage.getItem('cafekhoj_refresh_token');
     if (refreshToken) {
       try {
-        const refreshRes = await fetch(`${API_BASE}/auth/refresh/`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refresh: refreshToken }),
-        });
+        let refreshRes: Response;
+        try {
+          refreshRes = await fetch(`${API_BASE}/auth/refresh/`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ refresh: refreshToken }),
+          });
+        } catch {
+          throw new Error('network_error');
+        }
         if (refreshRes.ok) {
           const refreshed = await refreshRes.json();
           const access = refreshed.access as string | undefined;
@@ -122,7 +145,13 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
         }
       }
     }
-    message = message || 'An unexpected error occurred';
+    if (!message) {
+      if (response.status === 500) message = 'The server encountered an error. Please try again in a moment.';
+      else if (response.status === 502 || response.status === 503 || response.status === 504) message = 'The CafeKhoj server is temporarily unavailable. Please try again shortly.';
+      else if (response.status === 401) message = 'Your session has expired. Please sign in again.';
+      else if (response.status === 403) message = 'Access denied.';
+      else message = 'An unexpected error occurred.';
+    }
     throw new ApiError(message, response.status, errData);
   }
 

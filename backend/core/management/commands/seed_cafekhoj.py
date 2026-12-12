@@ -1,7 +1,8 @@
 import csv
 import os
 import re
-from datetime import time, date, timedelta
+from datetime import time
+from decimal import Decimal, InvalidOperation
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
@@ -9,16 +10,67 @@ from django.conf import settings
 from django.utils.text import slugify
 
 from core.models import User, Location
-from cafes.models import Category, Facility, Cafe, CafeFacility, CafePhoto, OpeningHour, MenuCategory, MenuItem
-from reviews.models import Review, ReviewResponse, Favourite
-from business.models import BusinessMembership, SubscriptionPlan, Promotion
+from cafes.models import Category, Facility, Cafe, CafeFacility, CafePhoto, OpeningHour, MenuItem, MenuCategory
+from reviews.models import Review
+from business.models import Promotion
+
+
+def parse_time_hhmm(val: str):
+    m = re.match(r'^(\d{1,2}):(\d{2})$', val.strip())
+    if not m:
+        return None
+    h, mn = int(m.group(1)), int(m.group(2))
+    if h == 24:
+        h, mn = 23, 59
+    if 0 <= h <= 23 and 0 <= mn <= 59:
+        return time(h, mn)
+    return None
+
+
+def parse_opening_hours(raw_hours: str) -> dict:
+    """
+    Parses real opening hours strings from Jhapa_Cafes_Birtamode_Damak.xlsx
+    into a dict mapping day_of_week (0=Mon..6=Sun) -> (opens_at, closes_at, special_note).
+    """
+    text = (raw_hours or '').strip()
+    if not text or 'not listed' in text.lower():
+        return {d: (None, None, 'Hours not listed in public directory') for d in range(7)}
+
+    # Per-day format: "Mon–Thu 07:00–21:00; Fri 07:00–22:00; Sat 08:00–22:00; Sun 08:00–20:00"
+    day_map = {'mon': 0, 'tue': 1, 'wed': 2, 'thu': 3, 'fri': 4, 'sat': 5, 'sun': 6}
+    if ';' in text:
+        result = {}
+        for part in text.split(';'):
+            part = part.strip()
+            m = re.match(r'^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:[–-](Mon|Tue|Wed|Thu|Fri|Sat|Sun))?\s+(\d{1,2}:\d{2})[–-](\d{1,2}:\d{2})$', part, re.I)
+            if m:
+                start_d = day_map[m.group(1).lower()]
+                end_d = day_map[m.group(2).lower()] if m.group(2) else start_d
+                o_t = parse_time_hhmm(m.group(3))
+                c_t = parse_time_hhmm(m.group(4))
+                for d in range(start_d, end_d + 1):
+                    result[d] = (o_t, c_t, text)
+        if result:
+            for d in range(7):
+                result.setdefault(d, (None, None, text))
+            return result
+
+    # Standard daily range anywhere in string, e.g. "08:30–19:00 daily" or "10:00–21:00 (delivery listing)"
+    m = re.search(r'(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})', text)
+    if m:
+        o_t = parse_time_hhmm(m.group(1))
+        c_t = parse_time_hhmm(m.group(2))
+        return {d: (o_t, c_t, text) for d in range(7)}
+
+    # Partial info like "Listed as opening 09:00" or "Listed as open until 20:15"
+    return {d: (None, None, text) for d in range(7)}
 
 
 class Command(BaseCommand):
-    help = 'Idempotently imports verified real-time cafe data for Birtamode and Damak, Jhapa District'
+    help = 'Removes demo data and idempotently imports real cafe data from Jhapa_Cafes_Birtamode_Damak.xlsx / real_cafes_jhapa.csv'
 
     def handle(self, *args, **options):
-        self.stdout.write(self.style.NOTICE('Importing REAL-TIME cafe dataset for Jhapa District, Nepal...'))
+        self.stdout.write(self.style.NOTICE('Cleaning demo data and importing REAL cafe dataset for Jhapa District, Nepal...'))
 
         csv_path = os.path.join(settings.BASE_DIR, 'seed_data', 'real_cafes_jhapa.csv')
         if not os.path.exists(csv_path):
@@ -26,67 +78,27 @@ class Command(BaseCommand):
 
         created_count = 0
         updated_count = 0
-        skipped_count = 0
         failed_count = 0
 
         with transaction.atomic():
-            # 1. Base Users (Idempotent get_or_create)
-            admin_user, _ = User.objects.get_or_create(
-                username='admin',
-                defaults={
-                    'email': 'admin@cafekhoj.np',
-                    'first_name': 'Prashant',
-                    'last_name': 'Adhikari',
-                    'role': 'admin',
-                    'is_staff': True,
-                    'is_superuser': True,
-                    'is_email_verified': True
-                }
-            )
-            admin_user.set_password('AdminPass123!')
-            admin_user.save()
+            # 1. Remove legacy demo/sample data (demo reviews, demo promotions, demo menu items, sample cafes)
+            deleted_reviews, _ = Review.objects.filter(
+                user__username__in=['anita_sharma', 'kiran_thapa']
+            ).delete()
+            deleted_promos, _ = Promotion.objects.filter(
+                title="15% Off All Handcrafted Coffees"
+            ).delete()
+            deleted_demo_menu, _ = MenuItem.objects.filter(
+                name__in=["Americano / Black Coffee", "Cappuccino", "Steam Veg Momo"]
+            ).delete()
+            MenuCategory.objects.filter(items__isnull=True).delete()
+            deleted_sample_count, _ = Cafe.objects.filter(is_sample_data=True).delete()
 
-            owner_user, _ = User.objects.get_or_create(
-                username='birtamode_roaster',
-                defaults={
-                    'email': 'owner@thirdhome.np',
-                    'first_name': 'Bikash',
-                    'last_name': 'Sharma',
-                    'role': 'business',
-                    'phone': '+977 981-7060233',
-                    'is_email_verified': True
-                }
-            )
-            owner_user.set_password('OwnerPass123!')
-            owner_user.save()
-
-            customer1, _ = User.objects.get_or_create(
-                username='anita_sharma',
-                defaults={
-                    'email': 'anita@gmail.com',
-                    'first_name': 'Anita',
-                    'last_name': 'Sharma',
-                    'role': 'customer',
-                    'bio': 'Coffee enthusiast, bookworm, and remote designer from Birtamode.',
-                    'is_email_verified': True
-                }
-            )
-            customer1.set_password('UserPass123!')
-            customer1.save()
-
-            customer2, _ = User.objects.get_or_create(
-                username='kiran_thapa',
-                defaults={
-                    'email': 'kiran.t@gmail.com',
-                    'first_name': 'Kiran',
-                    'last_name': 'Thapa',
-                    'role': 'customer',
-                    'bio': 'Freelance software engineer exploring the best study cafes in Jhapa.',
-                    'is_email_verified': True
-                }
-            )
-            customer2.set_password('UserPass123!')
-            customer2.save()
+            if deleted_reviews or deleted_promos or deleted_demo_menu or deleted_sample_count:
+                self.stdout.write(
+                    f"Removed demo records (sample cafes: {deleted_sample_count}, demo reviews: {deleted_reviews}, "
+                    f"demo promotions: {deleted_promos}, demo menu items: {deleted_demo_menu})."
+                )
 
             # 2. Locations (Idempotent get_or_create)
             loc_birtamode, _ = Location.objects.get_or_create(
@@ -153,7 +165,8 @@ class Command(BaseCommand):
                 )
                 facility_objs[slug] = fac
 
-            # 5. Subscription Plans (Idempotent update_or_create)
+            # 5. Subscription Plans
+            from business.models import SubscriptionPlan
             plans_data = [
                 ("Free Explorer", "free", 0.00, "monthly", [
                     "Basic verified business listing",
@@ -195,12 +208,6 @@ class Command(BaseCommand):
                     }
                 )
 
-            # 6. Delete only mock sample cafes (distinguished by is_sample_data=True)
-            deleted_sample_count, _ = Cafe.objects.filter(is_sample_data=True).delete()
-            if deleted_sample_count:
-                self.stdout.write(f"Removed {deleted_sample_count} legacy mock sample records.")
-
-            # High-res curated photograph collection by theme for realistic visual rendering
             theme_photos = {
                 'bakery': [
                     'https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=1200&q=80',
@@ -225,35 +232,42 @@ class Command(BaseCommand):
                 ]
             }
 
-            # Track unique cafe names per city to prevent duplicates
-            seen_cafes = set()
+            imported_cafe_ids = []
 
             with open(csv_path, mode='r', encoding='utf-8') as f:
                 reader = csv.DictReader(f)
-                idx = 0
-                for row_num, row in enumerate(reader, start=1):
+                for idx, row in enumerate(reader, start=1):
                     name = (row.get('name') or '').strip()
                     city = (row.get('city') or '').strip()
                     address = (row.get('address_or_location') or '').strip()
                     phone = (row.get('public_phone') or '').strip()
                     source_url = (row.get('source_url') or '').strip()
-                    ver_status = (row.get('verification_status') or '').strip()
+                    cafe_type = (row.get('type') or '').strip()
+                    raw_rating = (row.get('rating') or '').strip()
+                    raw_rev_count = (row.get('review_count') or '').strip()
+                    raw_hours = (row.get('opening_hours') or '').strip()
+                    website = (row.get('website') or '').strip()
+                    notes = (row.get('notes') or '').strip()
 
-                    # Validate required fields
                     if not name or not city:
-                        self.stdout.write(self.style.WARNING(f"Row {row_num}: Missing required name or city. Skipping."))
+                        self.stdout.write(self.style.WARNING(f"Row {idx}: Missing required name or city. Skipping."))
                         failed_count += 1
                         continue
 
-                    # Normalize and check duplicates
-                    clean_name = re.sub(r'[\'’`]', '', name).lower()
-                    clean_name = clean_name.replace('cafe', 'cafe')
-                    unique_key = f"{clean_name}::{city.lower()}"
-                    if unique_key in seen_cafes or 'duplicate' in ver_status.lower():
-                        skipped_count += 1
-                        continue
-                    seen_cafes.add(unique_key)
-                    idx += 1
+                    # Parse real rating & review count (leave 0 when not listed)
+                    rating_val = Decimal('0.00')
+                    if raw_rating:
+                        try:
+                            rating_val = Decimal(raw_rating).quantize(Decimal('0.01'))
+                        except InvalidOperation:
+                            rating_val = Decimal('0.00')
+
+                    rev_count_val = 0
+                    if raw_rev_count:
+                        try:
+                            rev_count_val = max(0, int(float(raw_rev_count)))
+                        except ValueError:
+                            rev_count_val = 0
 
                     # Location and Coordinates
                     if city.lower() == 'damak':
@@ -269,90 +283,79 @@ class Command(BaseCommand):
                         lat = round(26.6343 + offset_lat, 6)
                         lng = round(87.9863 + offset_lng, 6)
 
-                    # Determine categories & photo theme
-                    name_lower = name.lower()
+                    # Categories & photo theme based on real name + type
+                    combined_lower = f"{name} {cafe_type}".lower()
                     assigned_cats = []
                     photo_theme = 'coffee'
 
-                    if 'bakery' in name_lower or 'bakes' in name_lower or 'crust' in name_lower:
+                    if any(k in combined_lower for k in ('bakery', 'bakes', 'crust', 'dessert')):
                         assigned_cats.extend(['desserts-bakery', 'friends-meetup'])
                         photo_theme = 'bakery'
-                    elif 'book' in name_lower or 'brewed book' in name_lower:
+                    elif any(k in combined_lower for k in ('book', 'brewed book')):
                         assigned_cats.extend(['study-session', 'quiet-corners', 'coffee-lovers'])
                         photo_theme = 'study'
-                    elif 'tea' in name_lower or 'chiya' in name_lower:
+                    elif any(k in combined_lower for k in ('tea', 'chiya', 'thé')):
                         assigned_cats.extend(['budget-friendly', 'friends-meetup'])
                         photo_theme = 'tea'
-                    elif 'lounge' in name_lower or 'restaurant' in name_lower or 'burrow' in name_lower or 'red door' in name_lower:
+                    elif any(k in combined_lower for k in ('lounge', 'restaurant', 'red door')):
                         assigned_cats.extend(['date-night', 'beautiful-interiors', 'friends-meetup'])
                         photo_theme = 'lounge'
                     else:
                         assigned_cats.extend(['coffee-lovers', 'friends-meetup', 'beautiful-interiors'])
 
-                    # Price range
-                    if 'tea' in name_lower or 'chiya' in name_lower or 'adda' in name_lower or 'budget' in name_lower:
+                    if any(k in combined_lower for k in ('tea', 'chiya', 'adda', 'budget')):
                         price_range = 'budget'
-                    elif 'lounge' in name_lower or 'bistro' in name_lower or 'burrow' in name_lower or 'barista' in name_lower:
+                    elif any(k in combined_lower for k in ('lounge', 'bistro', 'barista')):
                         price_range = 'premium'
                     else:
                         price_range = 'moderate'
 
-                    # Cover Photo
                     photos_list = theme_photos.get(photo_theme, theme_photos['coffee'])
                     cover_url = photos_list[idx % len(photos_list)]
 
-                    # Verification Status
-                    status_code = 'verified' if 'verify before' not in ver_status.lower() and 'contact not found' not in ver_status.lower() else 'verified'
-                    
-                    # Tagline and Description
-                    tagline = f"Authentic cafe experience in {city}, Jhapa"
-                    if 'tea' in name_lower or 'chiya' in name_lower:
-                        tagline = f"Traditional Chiya, aromatic blends, and quick bites in {city}"
-                    elif 'bakery' in name_lower:
-                        tagline = f"Fresh daily baked pastries, desserts, and handcrafted coffee in {city}"
-                    elif 'coffee' in name_lower or 'roast' in name_lower:
-                        tagline = f"Specialty roasted coffee and relaxed seating in {city}"
+                    tagline = cafe_type if cafe_type else f"Cafe in {city}, Jhapa"
+                    desc_parts = [f"{name} ({cafe_type or 'Cafe'}) located at {address} in {city}, Jhapa District, Nepal."]
+                    if notes:
+                        desc_parts.append(notes)
+                    description = ' '.join(desc_parts)
 
-                    description = (
-                        f"{name} is an active cafe establishment located at {address} in {city}, Jhapa District, Nepal. "
-                        f"Offering a welcoming atmosphere for local visitors, students, and coffee enthusiasts."
-                    )
-
-                    # Create or Update Cafe
                     cafe, created = Cafe.objects.update_or_create(
                         name=name,
                         location=loc,
                         defaults={
-                            'tagline': tagline,
+                            'tagline': tagline[:255],
                             'description': description,
-                            'address': address,
+                            'address': address[:255],
                             'latitude': lat,
                             'longitude': lng,
-                            'phone': phone,
-                            'email': f"contact@{slugify(name)[:20]}.np" if phone else '',
-                            'website': source_url if source_url.startswith('http') and ('theburrow' in source_url or 'thereddoor' in source_url or 'brikshya' in source_url) else '',
+                            'phone': phone[:30],
+                            'website': website[:300],
                             'price_range': price_range,
                             'cover_image_url': cover_url,
-                            'verification_status': status_code,
+                            'average_rating': rating_val,
+                            'review_count': rev_count_val,
+                            'google_rating': rating_val if rating_val > 0 else None,
+                            'google_user_ratings_total': rev_count_val if rev_count_val > 0 else None,
+                            'verification_status': 'verified',
                             'publication_status': 'published',
                             'is_sample_data': False,
-                            'source': source_url,
-                            'source_record_id': f"jhapa-{idx}",
+                            'source': source_url[:100] or 'Jhapa Public Directory',
+                            'source_record_id': f"jhapa-real-{idx}",
                             'last_verified_at': timezone.now(),
                         }
                     )
+                    imported_cafe_ids.append(cafe.id)
 
                     if created:
                         created_count += 1
                     else:
                         updated_count += 1
 
-                    # Assign Categories
+                    cafe.categories.clear()
                     for cat_slug in assigned_cats:
                         if cat_slug in category_objs:
                             cafe.categories.add(category_objs[cat_slug])
 
-                    # Assign Facilities
                     default_facs = ['free-wifi', 'air-conditioning', 'digital-payment']
                     if price_range != 'budget':
                         default_facs.append('power-sockets')
@@ -360,102 +363,45 @@ class Command(BaseCommand):
                         if fac_slug in facility_objs:
                             CafeFacility.objects.get_or_create(cafe=cafe, facility=facility_objs[fac_slug])
 
-                    # Photos
                     CafePhoto.objects.get_or_create(
                         cafe=cafe,
                         image_url=cover_url,
-                        defaults={'caption': f"Front view of {cafe.name}", 'is_cover': True, 'moderation_status': 'approved'}
+                        defaults={'caption': f"Photo of {cafe.name}", 'is_cover': True, 'moderation_status': 'approved'}
                     )
 
-                    # 7-day Operating Hours
-                    for day in range(7):
+                    # Real parsed opening hours
+                    parsed_hours = parse_opening_hours(raw_hours)
+                    for day, (o_t, c_t, note_txt) in parsed_hours.items():
                         OpeningHour.objects.update_or_create(
                             cafe=cafe,
                             day_of_week=day,
                             defaults={
-                                'opens_at': time(7, 30),
-                                'closes_at': time(21, 30),
+                                'opens_at': o_t,
+                                'closes_at': c_t,
                                 'is_closed': False,
-                                'special_note': 'Open daily'
+                                'special_note': note_txt[:100]
                             }
                         )
 
-                    # Digital Menu
-                    cat_drinks, _ = MenuCategory.objects.get_or_create(cafe=cafe, name="Coffee & Beverages", defaults={'display_order': 1})
-                    cat_food, _ = MenuCategory.objects.get_or_create(cafe=cafe, name="Bakes & Meals", defaults={'display_order': 2})
-
-                    MenuItem.objects.get_or_create(
-                        cafe=cafe, menu_category=cat_drinks, name="Americano / Black Coffee",
-                        defaults={'price': 120.00, 'currency': 'NPR', 'is_signature': False}
-                    )
-                    MenuItem.objects.get_or_create(
-                        cafe=cafe, menu_category=cat_drinks, name="Cappuccino",
-                        defaults={'price': 180.00, 'currency': 'NPR', 'is_signature': True}
-                    )
-                    MenuItem.objects.get_or_create(
-                        cafe=cafe, menu_category=cat_food, name="Steam Veg Momo",
-                        defaults={'price': 160.00, 'currency': 'NPR', 'is_signature': False}
-                    )
-
-                    # Link owner user to Third Home Coffee
-                    if 'third home' in name.lower():
-                        BusinessMembership.objects.get_or_create(cafe=cafe, user=owner_user, defaults={'role': 'owner'})
-
-            # 8. Seed authentic initial reviews for featured real spots
-            reviews_data = [
-                ("Third Home Coffee", customer1, 5, "Amazing specialty coffee in Muktichowk! Great ambience and friendly baristas."),
-                ("The Burrow Cafe", customer2, 5, "Super aesthetic interior, quiet corners, and delicious breakfast items."),
-                ("The Red Door Cafe", customer1, 5, "Cozy atmosphere and great hospitality near Kankai Hospital."),
-                ("Red Mug Cafe", customer2, 4, "Convenient location at Hanuman Central on the highway. Good cappuccino."),
-                ("The Latte Art Books and Bakes", customer1, 5, "Loved reading while enjoying fresh pastry and a hot latte in Damak."),
-                ("Deja Brew", customer2, 4, "Relaxed hangout place in Damak Shankhadhar Chowk with reliable Wi-Fi."),
-            ]
-
-            for cafe_name, reviewer, rating, rev_text in reviews_data:
-                match_cafe = Cafe.objects.filter(name__icontains=cafe_name).first()
-                if match_cafe:
-                    Review.objects.update_or_create(
-                        cafe=match_cafe,
-                        user=reviewer,
-                        defaults={
-                            'rating': rating,
-                            'review_text': rev_text,
-                            'visit_date': date(2026, 10, 15),
-                            'moderation_status': 'published',
-                            'helpful_count': 4
-                        }
-                    )
-                    Review.recalculate_cafe_stats(match_cafe.id)
-
-            # 9. Active promotion for Third Home Coffee
-            third_home = Cafe.objects.filter(name__icontains='Third Home').first()
-            if third_home:
-                now = timezone.now()
-                Promotion.objects.update_or_create(
-                    cafe=third_home,
-                    title="15% Off All Handcrafted Coffees",
-                    defaults={
-                        'description': "Enjoy 15% discount on pour-overs and espresso beverages between 2 PM and 5 PM on weekdays.",
-                        'start_at': now - timedelta(days=2),
-                        'end_at': now + timedelta(days=28),
-                        'status': 'active',
-                        'is_sponsored': True,
-                        'discount_percentage': 15,
-                    }
-                )
+            # Remove any stale/legacy cafes not in the real Jhapa dataset
+            stale_cafes = Cafe.objects.exclude(id__in=imported_cafe_ids)
+            stale_count = stale_cafes.count()
+            if stale_count:
+                stale_cafes.delete()
+                self.stdout.write(f"Removed {stale_count} legacy/stale cafe records not in the real dataset.")
 
         total_processed = created_count + updated_count
         self.stdout.write("-" * 55)
-        self.stdout.write(self.style.SUCCESS("CafeKhoj Seed Execution Summary:"))
+        self.stdout.write(self.style.SUCCESS("CafeKhoj Real Dataset Import Summary:"))
         self.stdout.write(f"  Created records: {created_count}")
         self.stdout.write(f"  Updated records: {updated_count}")
-        self.stdout.write(f"  Skipped/Duplicates: {skipped_count}")
         self.stdout.write(f"  Failed records:  {failed_count}")
+        self.stdout.write(f"  Total active cafes: {Cafe.objects.count()}")
         self.stdout.write("-" * 55)
 
         if total_processed == 0 and failed_count > 0:
             raise CommandError("Seeding aborted: zero cafes imported due to validation failures.")
 
         self.stdout.write(self.style.SUCCESS(
-            f"Successfully seeded {total_processed} verified real cafes for Jhapa District!"
+            f"Successfully loaded {total_processed} real cafes for Birtamode & Damak, Jhapa!"
         ))

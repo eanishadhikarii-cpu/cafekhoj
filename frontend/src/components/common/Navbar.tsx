@@ -75,9 +75,11 @@ export const Navbar: React.FC<{ onOpenSearch?: () => void }> = ({ onOpenSearch }
           {/* Logo & City Selector */}
           <div className="flex items-center gap-2 sm:gap-6 min-w-0">
             <Link to="/" className="flex items-center gap-2 group focus:outline-none flex-shrink-0">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-espresso flex items-center justify-center text-caramel shadow-warm group-hover:scale-105 transition-transform">
-                <Coffee className="w-4 h-4 sm:w-5 sm:h-5" />
-              </div>
+              <img
+                src="/logo.png"
+                alt="CafeKhoj logo"
+                className="w-10 h-10 sm:w-11 sm:h-11 rounded-full object-cover shadow-warm border border-latte group-hover:scale-105 transition-transform flex-shrink-0"
+              />
               <div className="flex flex-col">
                 <span className="font-serif text-lg sm:text-2xl font-bold tracking-tight text-espresso leading-none">
                   Cafe<span className="text-caramel">Khoj</span>

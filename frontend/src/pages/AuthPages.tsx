@@ -59,9 +59,11 @@ export const LoginPage: React.FC = () => {
     <div className="min-h-[75vh] flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-md bg-white rounded-3xl p-8 border border-latte shadow-warm-lg space-y-6">
         <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-espresso text-caramel flex items-center justify-center mx-auto shadow-warm">
-            <Coffee className="w-6 h-6" />
-          </div>
+          <img
+            src="/logo.png"
+            alt="CafeKhoj logo"
+            className="w-16 h-16 rounded-full object-cover mx-auto shadow-warm border border-latte"
+          />
           <h1 className="font-serif text-2xl sm:text-3xl font-bold text-espresso">
             Welcome Back
           </h1>
@@ -253,9 +255,11 @@ export const RegisterPage: React.FC = () => {
     <div className="min-h-[75vh] flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-lg bg-white rounded-3xl p-8 border border-latte shadow-warm-lg space-y-6">
         <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-caramel text-white flex items-center justify-center mx-auto shadow-warm">
-            <Coffee className="w-6 h-6" />
-          </div>
+          <img
+            src="/logo.png"
+            alt="CafeKhoj logo"
+            className="w-16 h-16 rounded-full object-cover mx-auto shadow-warm border border-latte"
+          />
           <h1 className="font-serif text-2xl sm:text-3xl font-bold text-espresso">
             {role === 'business' ? 'Register Cafe Operator' : 'Join CafeKhoj'}
           </h1>
