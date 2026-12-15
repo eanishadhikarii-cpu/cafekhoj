@@ -8,7 +8,9 @@ import {
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { StarRating } from '../../components/common/StarRating';
-import { Cafe, Review, MenuItem, DeviceSession, BusinessClaim } from '../../types';
+import { ImageUploadField } from '../../components/common/ImageUploadField';
+import { getOptimizedImageUrl } from '../../utils/cloudinary';
+import { Cafe, Review, MenuItem, DeviceSession, BusinessClaim, CafePhoto } from '../../types';
 
 export const BusinessDashboardPage: React.FC = () => {
   const { user, isBusiness } = useAuth();
@@ -17,10 +19,11 @@ export const BusinessDashboardPage: React.FC = () => {
   const [dashboardData, setDashboardData] = useState<any>(null);
   const [selectedCafe, setSelectedCafe] = useState<Cafe | null>(null);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [cafePhotos, setCafePhotos] = useState<CafePhoto[]>([]);
   const [devices, setDevices] = useState<DeviceSession[]>([]);
   const [claims, setClaims] = useState<BusinessClaim[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'analytics' | 'menu' | 'reviews' | 'promotions' | 'devices' | 'claims'>('analytics');
+  const [activeTab, setActiveTab] = useState<'analytics' | 'menu' | 'photos' | 'reviews' | 'promotions' | 'devices' | 'claims'>('analytics');
 
   // New menu item modal
   const [showAddItem, setShowAddItem] = useState(false);
@@ -28,7 +31,17 @@ export const BusinessDashboardPage: React.FC = () => {
   const [newItemPrice, setNewItemPrice] = useState('');
   const [newItemDesc, setNewItemDesc] = useState('');
   const [newItemDiet, setNewItemDiet] = useState('');
+  const [newItemImageUrl, setNewItemImageUrl] = useState('');
+  const [newItemImagePublicId, setNewItemImagePublicId] = useState('');
   const [isSubmittingItem, setIsSubmittingItem] = useState(false);
+
+  // Gallery photo upload state
+  const [photoUrl, setPhotoUrl] = useState('');
+  const [photoPublicId, setPhotoPublicId] = useState('');
+  const [photoType, setPhotoType] = useState<'gallery' | 'interior' | 'exterior' | 'menu' | 'food' | 'cover'>('gallery');
+  const [photoCaption, setPhotoCaption] = useState('');
+  const [photoIsCover, setPhotoIsCover] = useState(false);
+  const [isSavingPhoto, setIsSavingPhoto] = useState(false);
 
   useEffect(() => {
     if (!user) {
@@ -52,8 +65,12 @@ export const BusinessDashboardPage: React.FC = () => {
         if (dashData?.managed_cafes && dashData.managed_cafes.length > 0) {
           const firstCafe = dashData.managed_cafes[0];
           setSelectedCafe(firstCafe);
-          const items = await api.getMenuItems(firstCafe.id).catch(() => []);
+          const [items, photos] = await Promise.all([
+            api.getMenuItems(firstCafe.id).catch(() => []),
+            api.getCafePhotos(firstCafe.id).catch(() => []),
+          ]);
           setMenuItems(items);
+          setCafePhotos(Array.isArray(photos) ? photos : []);
         }
       } catch (err) {
         console.error('Error fetching dashboard:', err);
@@ -68,8 +85,12 @@ export const BusinessDashboardPage: React.FC = () => {
   const handleCafeSelect = async (cafe: Cafe) => {
     setSelectedCafe(cafe);
     try {
-      const items = await api.getMenuItems(cafe.id);
+      const [items, photos] = await Promise.all([
+        api.getMenuItems(cafe.id).catch(() => []),
+        api.getCafePhotos(cafe.id).catch(() => []),
+      ]);
       setMenuItems(items);
+      setCafePhotos(Array.isArray(photos) ? photos : []);
     } catch (err) {
       console.error(err);
     }
@@ -87,6 +108,8 @@ export const BusinessDashboardPage: React.FC = () => {
         currency: 'NPR',
         description: newItemDesc.trim(),
         dietary_labels: newItemDiet.trim(),
+        image_url: newItemImageUrl.trim(),
+        image_public_id: newItemImagePublicId.trim(),
         availability_status: 'available',
         is_signature: false,
       });
@@ -96,6 +119,8 @@ export const BusinessDashboardPage: React.FC = () => {
       setNewItemPrice('');
       setNewItemDesc('');
       setNewItemDiet('');
+      setNewItemImageUrl('');
+      setNewItemImagePublicId('');
     } catch (err: any) {
       alert(err.message || 'Failed to create menu item.');
     } finally {
@@ -110,6 +135,41 @@ export const BusinessDashboardPage: React.FC = () => {
       setMenuItems((prev) => prev.filter((i) => i.id !== itemId));
     } catch (err: any) {
       alert(err.message || 'Failed to delete item.');
+    }
+  };
+
+  const handleAddCafePhoto = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCafe || !photoUrl.trim()) return;
+    try {
+      setIsSavingPhoto(true);
+      const created = await api.addCafePhoto(selectedCafe.id, {
+        image_url: photoUrl.trim(),
+        cloudinary_public_id: photoPublicId.trim(),
+        image_type: photoType,
+        caption: photoCaption.trim(),
+        is_cover: photoIsCover,
+        display_order: cafePhotos.length,
+      });
+      setCafePhotos((prev) => [...prev, created]);
+      setPhotoUrl('');
+      setPhotoPublicId('');
+      setPhotoCaption('');
+      setPhotoIsCover(false);
+    } catch (err: any) {
+      alert(err.message || 'Failed to save cafe photo.');
+    } finally {
+      setIsSavingPhoto(false);
+    }
+  };
+
+  const handleDeleteCafePhoto = async (photoId: number) => {
+    if (!window.confirm('Delete this photo from your cafe gallery and cloud storage?')) return;
+    try {
+      await api.deleteCafePhoto(photoId);
+      setCafePhotos((prev) => prev.filter((p) => p.id !== photoId));
+    } catch (err: any) {
+      alert(err.message || 'Failed to delete photo.');
     }
   };
 
@@ -224,6 +284,7 @@ export const BusinessDashboardPage: React.FC = () => {
         {[
           { id: 'analytics', label: 'Listing Profile & Hours' },
           { id: 'menu', label: `Digital Menu (${menuItems.length})` },
+          { id: 'photos', label: `Photos & Gallery (${cafePhotos.length})` },
           { id: 'reviews', label: `Reviews (${dashboardData?.recent_reviews?.length || 0})` },
           { id: 'promotions', label: 'Promotions & Deals' },
           { id: 'devices', label: `Authorized Devices (${devices.filter(d => d.is_active).length})` },
@@ -335,6 +396,17 @@ export const BusinessDashboardPage: React.FC = () => {
                 <label className="block text-xs font-bold uppercase text-espresso mb-1">Description</label>
                 <input type="text" value={newItemDesc} onChange={(e) => setNewItemDesc(e.target.value)} placeholder="e.g. Double shot espresso with sweetened milk over ice" className="w-full text-xs p-2.5 rounded-xl border border-latte bg-white text-espresso" />
               </div>
+              <ImageUploadField
+                label="Food / Drink Photo (Optional)"
+                imageType="food"
+                cafeId={selectedCafe?.id}
+                value={newItemImageUrl}
+                onChange={(url, pubId) => {
+                  setNewItemImageUrl(url);
+                  setNewItemImagePublicId(pubId || '');
+                }}
+                helperText="Upload a dish or beverage photo (JPG, PNG, WEBP up to 5 MB)."
+              />
               <div className="flex justify-end gap-2 pt-1">
                 <button type="button" onClick={() => setShowAddItem(false)} className="px-4 py-1.5 text-xs text-subtext">Cancel</button>
                 <button type="submit" disabled={isSubmittingItem} className="px-5 py-1.5 rounded-full text-xs font-bold bg-caramel text-white">Save Item</button>
@@ -344,16 +416,26 @@ export const BusinessDashboardPage: React.FC = () => {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {menuItems.map((item) => (
-              <div key={item.id} className="bg-white rounded-2xl p-4 border border-latte shadow-warm flex justify-between items-center">
-                <div>
-                  <h4 className="font-serif text-sm font-bold text-espresso">{item.name}</h4>
-                  <p className="text-xs text-subtext line-clamp-1">{item.description}</p>
-                  <span className="text-xs font-bold text-caramel mt-1 inline-block">NPR {item.price}</span>
+              <div key={item.id} className="bg-white rounded-2xl p-4 border border-latte shadow-warm flex justify-between items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  {item.image_url && (
+                    <img
+                      src={getOptimizedImageUrl(item.image_url, { width: 140, height: 140, crop: 'fill' })}
+                      alt={item.name}
+                      loading="lazy"
+                      className="w-12 h-12 rounded-xl object-cover border border-latte flex-shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <h4 className="font-serif text-sm font-bold text-espresso truncate">{item.name}</h4>
+                    <p className="text-xs text-subtext line-clamp-1">{item.description}</p>
+                    <span className="text-xs font-bold text-caramel mt-1 inline-block">NPR {item.price}</span>
+                  </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => handleDeleteMenuItem(item.id)}
-                  className="p-2 text-subtext hover:text-rose-600 rounded-lg hover:bg-rose-50"
+                  className="p-2 text-subtext hover:text-rose-600 rounded-lg hover:bg-rose-50 flex-shrink-0"
                   title="Delete item"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -361,6 +443,125 @@ export const BusinessDashboardPage: React.FC = () => {
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Tab: Photos & Gallery */}
+      {activeTab === 'photos' && (
+        <div className="space-y-6">
+          <div>
+            <h3 className="font-serif text-xl font-bold text-espresso">Cafe Photos & Gallery</h3>
+            <p className="text-xs text-subtext">Upload cover, interior, exterior, menu, or food photos hosted on Cloudinary.</p>
+          </div>
+
+          {selectedCafe && (
+            <form onSubmit={handleAddCafePhoto} className="bg-white rounded-3xl p-5 sm:p-6 border border-latte shadow-warm space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-espresso mb-1">Photo Category</label>
+                  <select
+                    value={photoType}
+                    onChange={(e) => setPhotoType(e.target.value as any)}
+                    className="w-full text-xs p-2.5 rounded-xl border border-latte bg-cream-50/50 text-espresso"
+                  >
+                    <option value="gallery">General Gallery</option>
+                    <option value="cover">Cover Image</option>
+                    <option value="interior">Interior</option>
+                    <option value="exterior">Exterior</option>
+                    <option value="menu">Menu Page</option>
+                    <option value="food">Food & Drinks</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-espresso mb-1">Caption (Optional)</label>
+                  <input
+                    type="text"
+                    value={photoCaption}
+                    onChange={(e) => setPhotoCaption(e.target.value)}
+                    placeholder="e.g. Cozy window seating corner"
+                    className="w-full text-xs p-2.5 rounded-xl border border-latte bg-cream-50/50 text-espresso"
+                  />
+                </div>
+              </div>
+
+              <ImageUploadField
+                label="Upload Photo"
+                imageType={
+                  photoType === 'cover' ? 'cafe_cover' :
+                  photoType === 'interior' ? 'cafe_interior' :
+                  photoType === 'exterior' ? 'cafe_exterior' :
+                  photoType === 'menu' ? 'menu' :
+                  photoType === 'food' ? 'food' : 'cafe_gallery'
+                }
+                cafeId={selectedCafe.id}
+                value={photoUrl}
+                onChange={(url, pubId) => {
+                  setPhotoUrl(url);
+                  setPhotoPublicId(pubId || '');
+                }}
+              />
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-espresso cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={photoIsCover}
+                    onChange={(e) => setPhotoIsCover(e.target.checked)}
+                    className="rounded border-latte text-caramel accent-caramel"
+                  />
+                  <span>Also set as main Cafe Cover Image</span>
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={!photoUrl || isSavingPhoto}
+                  className="px-5 py-2.5 rounded-full text-xs font-bold bg-caramel text-white hover:bg-caramel-600 disabled:opacity-50 shadow-warm"
+                >
+                  {isSavingPhoto ? 'Saving...' : 'Add Photo to Cafe'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {cafePhotos.length === 0 ? (
+            <div className="p-8 bg-white rounded-2xl border border-latte text-center text-xs text-subtext">
+              No gallery photos uploaded yet.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+              {cafePhotos.map((photo) => (
+                <div key={photo.id} className="bg-white rounded-2xl overflow-hidden border border-latte shadow-warm flex flex-col">
+                  <div className="relative h-44 bg-cream-100">
+                    <img
+                      src={getOptimizedImageUrl(photo.image_url, { width: 500, crop: 'fill' })}
+                      alt={photo.caption || 'Cafe photo'}
+                      loading="lazy"
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-espresso/80 text-cream">
+                      {photo.image_type || 'gallery'}
+                    </span>
+                    {photo.is_cover && (
+                      <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-caramel text-white">
+                        Cover
+                      </span>
+                    )}
+                  </div>
+                  <div className="p-3 flex items-center justify-between gap-2 text-xs">
+                    <span className="text-subtext truncate">{photo.caption || 'No caption'}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCafePhoto(photo.id)}
+                      className="p-1.5 text-subtext hover:text-rose-600 rounded-lg hover:bg-rose-50 flex-shrink-0"
+                      title="Delete photo"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

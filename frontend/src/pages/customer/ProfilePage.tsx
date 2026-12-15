@@ -6,6 +6,8 @@ import { api } from '../../services/api';
 import { CafeCard } from '../../components/common/CafeCard';
 import { StarRating } from '../../components/common/StarRating';
 import { Review } from '../../types';
+import { ImageUploadField } from '../../components/common/ImageUploadField';
+import { getOptimizedImageUrl } from '../../utils/cloudinary';
 
 export const ProfilePage: React.FC = () => {
   const { user, updateUser, logout } = useAuth();
@@ -22,6 +24,8 @@ export const ProfilePage: React.FC = () => {
   const [lastName, setLastName] = useState(user?.last_name || '');
   const [phone, setPhone] = useState(user?.phone || '');
   const [bio, setBio] = useState(user?.bio || '');
+  const [avatarUrl, setAvatarUrl] = useState(user?.avatar_url || '');
+  const [avatarPublicId, setAvatarPublicId] = useState(user?.avatar_public_id || '');
   const [saveSuccess, setSaveSuccess] = useState(false);
 
   useEffect(() => {
@@ -54,7 +58,14 @@ export const ProfilePage: React.FC = () => {
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await updateUser({ first_name: firstName, last_name: lastName, phone, bio });
+      await updateUser({
+        first_name: firstName,
+        last_name: lastName,
+        phone,
+        bio,
+        avatar_url: avatarUrl || undefined,
+        avatar_public_id: avatarPublicId || '',
+      });
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch (err) {
@@ -79,8 +90,16 @@ export const ProfilePage: React.FC = () => {
       {/* Profile Header Card */}
       <div className="bg-white rounded-3xl p-6 sm:p-8 border border-latte shadow-warm flex flex-col sm:flex-row items-center gap-6 justify-between">
         <div className="flex items-center gap-4 text-center sm:text-left">
-          <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-espresso text-cream font-serif text-2xl font-bold flex items-center justify-center shadow-warm flex-shrink-0">
-            {user.first_name ? user.first_name[0].toUpperCase() : user.username[0].toUpperCase()}
+          <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-espresso text-cream font-serif text-2xl font-bold flex items-center justify-center shadow-warm flex-shrink-0 overflow-hidden border border-latte">
+            {user.avatar_url ? (
+              <img
+                src={getOptimizedImageUrl(user.avatar_url, { width: 200, height: 200, crop: 'fill' })}
+                alt={user.username}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              user.first_name ? user.first_name[0].toUpperCase() : user.username[0].toUpperCase()
+            )}
           </div>
           <div>
             <h1 className="font-serif text-2xl font-bold text-espresso">
@@ -145,6 +164,16 @@ export const ProfilePage: React.FC = () => {
             </div>
           )}
           <form onSubmit={handleUpdateProfile} className="space-y-4">
+            <ImageUploadField
+              label="Profile Photo"
+              imageType="profile"
+              value={avatarUrl}
+              onChange={(url, pubId) => {
+                setAvatarUrl(url);
+                setAvatarPublicId(pubId || '');
+              }}
+              helperText="Upload a profile picture (JPG, PNG, WEBP up to 5 MB)."
+            />
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-espresso mb-1">First Name</label>

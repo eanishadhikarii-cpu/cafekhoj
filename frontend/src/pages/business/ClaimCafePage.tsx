@@ -8,6 +8,7 @@ import { api } from '../../services/api';
 import { Cafe, Category, Facility } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { LocationPickerMap } from '../../components/map/LocationPickerMap';
+import { ImageUploadField } from '../../components/common/ImageUploadField';
 
 export const ClaimCafePage: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -40,6 +41,7 @@ export const ClaimCafePage: React.FC = () => {
   const [facebook, setFacebook] = useState('');
   const [priceRange, setPriceRange] = useState<'budget' | 'moderate' | 'premium'>('moderate');
   const [coverImageUrl, setCoverImageUrl] = useState('');
+  const [coverImagePublicId, setCoverImagePublicId] = useState('');
   const [googlePlaceId, setGooglePlaceId] = useState('');
   const [latitude, setLatitude] = useState(26.6343);
   const [longitude, setLongitude] = useState(87.9863);
@@ -150,6 +152,7 @@ export const ClaimCafePage: React.FC = () => {
         social_facebook: facebook.trim(),
         price_range: priceRange,
         cover_image_url: coverImageUrl.trim(),
+        cover_image_public_id: coverImagePublicId.trim(),
         google_place_id: googlePlaceId.trim() || null,
         category_ids: selectedCategoryIds,
         facility_ids: selectedFacilityIds,
@@ -581,16 +584,16 @@ export const ClaimCafePage: React.FC = () => {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-espresso mb-1">Cover Image URL</label>
-                <input
-                  type="url"
-                  value={coverImageUrl}
-                  onChange={(e) => setCoverImageUrl(e.target.value)}
-                  placeholder="https://images.unsplash.com/photo-..."
-                  className="w-full text-xs p-2.5 rounded-xl border border-latte bg-cream-50/50 text-espresso focus:outline-none focus:border-caramel"
-                />
-              </div>
+              <ImageUploadField
+                label="Cover Image"
+                imageType="cafe_cover"
+                value={coverImageUrl}
+                onChange={(url, pubId) => {
+                  setCoverImageUrl(url);
+                  setCoverImagePublicId(pubId || '');
+                }}
+                helperText="Upload your cafe's main cover photo (JPG, PNG, WEBP up to 5 MB)."
+              />
             </div>
 
             {/* Categories & Facilities */}

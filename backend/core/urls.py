@@ -9,7 +9,7 @@ from .views import (
     AdminDeviceRequestsListView, AdminDeviceRequestReviewView,
     AdminNotificationListView, AdminNotificationMarkReadView,
     AdminNotificationMarkAllReadView, AdminPlatformUsersListView,
-    AdminPlatformDelegateView
+    AdminPlatformDelegateView, ImageUploadView
 )
 
 urlpatterns = [
@@ -47,4 +47,5 @@ urlpatterns = [
     path('locations/', LocationListView.as_view(), name='locations-list'),
     path('analytics/track/', AnalyticsTrackView.as_view(), name='analytics-track'),
     path('audit-logs/', AuditLogListView.as_view(), name='audit-logs-list'),
+    path('uploads/image/', ImageUploadView.as_view(), name='upload-image'),
 ]

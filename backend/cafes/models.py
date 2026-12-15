@@ -9,6 +9,7 @@ class Category(models.Model):
     description = models.TextField(blank=True)
     icon_name = models.CharField(max_length=50, default='Coffee')
     image_url = models.URLField(max_length=500, blank=True)
+    image_public_id = models.CharField(max_length=255, blank=True, default='')
 
     class Meta:
         verbose_name_plural = 'Categories'
@@ -95,6 +96,7 @@ class Cafe(models.Model):
     facilities = models.ManyToManyField(Facility, through='CafeFacility', blank=True, related_name='cafes')
     
     cover_image_url = models.URLField(max_length=500, blank=True)
+    cover_image_public_id = models.CharField(max_length=255, blank=True, default='')
     
     # Official Google Places & Maps integration (Operators/Admins cannot forge official Google data)
     google_place_id = models.CharField(max_length=255, blank=True, null=True, db_index=True)
@@ -174,9 +176,19 @@ class CafePhoto(models.Model):
         ('approved', 'Approved'),
         ('rejected', 'Rejected'),
     )
+    IMAGE_TYPE_CHOICES = (
+        ('gallery', 'Gallery'),
+        ('interior', 'Interior'),
+        ('exterior', 'Exterior'),
+        ('menu', 'Menu'),
+        ('food', 'Food & Beverage'),
+        ('cover', 'Cover'),
+    )
 
     cafe = models.ForeignKey(Cafe, on_delete=models.CASCADE, related_name='photos')
     image_url = models.URLField(max_length=500)
+    cloudinary_public_id = models.CharField(max_length=255, blank=True, default='')
+    image_type = models.CharField(max_length=30, choices=IMAGE_TYPE_CHOICES, default='gallery')
     caption = models.CharField(max_length=200, blank=True)
     alt_text = models.CharField(max_length=200, blank=True)
     uploaded_by = models.ForeignKey(
@@ -276,6 +288,7 @@ class MenuItem(models.Model):
     price = models.DecimalField(max_digits=8, decimal_places=2)
     currency = models.CharField(max_length=10, default='NPR')
     image_url = models.URLField(max_length=500, blank=True)
+    image_public_id = models.CharField(max_length=255, blank=True, default='')
     availability_status = models.CharField(max_length=20, choices=AVAILABILITY_CHOICES, default='available')
     dietary_labels = models.CharField(
         max_length=150, blank=True, help_text="e.g. Vegetarian, Vegan, Gluten-Free"

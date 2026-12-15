@@ -223,6 +223,103 @@ export const api = {
     request<any[]>(`/auth/devices/?device_id=${encodeURIComponent(getOrCreateDeviceId())}`),
   deauthorizeDevice: (id: number) => request<any>(`/auth/devices/${id}/deauthorize/`, { method: 'POST' }),
 
+  // Image Upload & Cafe Photos (Cloudinary)
+  uploadImage: async (
+    file: File,
+    options: {
+      imageType: 'cafe_cover' | 'cafe_gallery' | 'cafe_interior' | 'cafe_exterior' | 'menu' | 'food' | 'profile' | 'banner';
+      cafeId?: number;
+      onProgress?: (percent: number) => void;
+      signal?: AbortSignal;
+    }
+  ): Promise<{ secure_url: string; public_id: string; image_type: string; width?: number; height?: number; format?: string; bytes?: number }> => {
+    const sendUpload = (accessToken: string | null) =>
+      new Promise<any>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        const formData = new FormData();
+        formData.append('image', file);
+        formData.append('image_type', options.imageType);
+        if (options.cafeId !== undefined) {
+          formData.append('cafe_id', String(options.cafeId));
+        }
+
+        const onAbort = () => xhr.abort();
+        if (options.signal) {
+          if (options.signal.aborted) {
+            reject(new ApiError('Upload cancelled.', 0, {}));
+            return;
+          }
+          options.signal.addEventListener('abort', onAbort, { once: true });
+        }
+
+        xhr.upload.onprogress = (evt) => {
+          if (evt.lengthComputable && options.onProgress) {
+            options.onProgress(Math.round((evt.loaded / evt.total) * 100));
+          }
+        };
+
+        xhr.onload = () => {
+          options.signal?.removeEventListener('abort', onAbort);
+          let data: any = {};
+          try {
+            data = xhr.responseText ? JSON.parse(xhr.responseText) : {};
+          } catch {
+            data = {};
+          }
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(data);
+          } else {
+            reject(new ApiError(data.error || data.detail || 'Image upload failed.', xhr.status, data));
+          }
+        };
+
+        xhr.onerror = () => {
+          options.signal?.removeEventListener('abort', onAbort);
+          reject(new ApiError('Network error during image upload.', 0, {}));
+        };
+
+        xhr.onabort = () => {
+          options.signal?.removeEventListener('abort', onAbort);
+          reject(new ApiError('Upload cancelled.', 0, {}));
+        };
+
+        xhr.open('POST', `${API_BASE}/uploads/image/`);
+        xhr.setRequestHeader('X-Device-Id', getOrCreateDeviceId());
+        xhr.setRequestHeader('X-Device-Name', navigator?.userAgent ? navigator.userAgent.substring(0, 80) : 'Web Client');
+        if (accessToken) {
+          xhr.setRequestHeader('Authorization', `Bearer ${accessToken}`);
+        }
+        xhr.send(formData);
+      });
+
+    const token = localStorage.getItem('cafekhoj_access_token');
+    try {
+      return await sendUpload(token);
+    } catch (err: any) {
+      if (err instanceof ApiError && err.status === 401) {
+        const refreshToken = localStorage.getItem('cafekhoj_refresh_token');
+        if (refreshToken) {
+          const refreshRes = await fetch(`${API_BASE}/auth/refresh/`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ refresh: refreshToken }),
+          });
+          if (refreshRes.ok) {
+            const { access } = await refreshRes.json();
+            localStorage.setItem('cafekhoj_access_token', access);
+            return await sendUpload(access);
+          }
+        }
+      }
+      throw err;
+    }
+  },
+
+  getCafePhotos: (cafeId: number) => request<any[]>(`/cafes/${cafeId}/photos/`),
+  addCafePhoto: (cafeId: number, data: { image_url: string; cloudinary_public_id?: string; image_type?: string; caption?: string; is_cover?: boolean; display_order?: number }) =>
+    request<any>(`/cafes/${cafeId}/photos/`, { method: 'POST', body: JSON.stringify(data) }),
+  deleteCafePhoto: (photoId: number) => request<void>(`/cafes/photos/${photoId}/`, { method: 'DELETE' }),
+
   // Cafes
   getCafes: (params?: Record<string, string | number | boolean | undefined>) => {
     const q = new URLSearchParams();

@@ -31,7 +31,11 @@ class OpeningHourSerializer(serializers.ModelSerializer):
 class CafePhotoSerializer(serializers.ModelSerializer):
     class Meta:
         model = CafePhoto
-        fields = ['id', 'image_url', 'caption', 'alt_text', 'attribution', 'display_order', 'is_cover', 'created_at']
+        fields = [
+            'id', 'image_url', 'cloudinary_public_id', 'image_type',
+            'caption', 'alt_text', 'attribution', 'display_order', 'is_cover', 'created_at'
+        ]
+        read_only_fields = ['id', 'created_at']
 
 
 class MenuItemSerializer(serializers.ModelSerializer):
@@ -40,7 +44,7 @@ class MenuItemSerializer(serializers.ModelSerializer):
         extra_kwargs = {'menu_category': {'required': False}}
         fields = [
             'id', 'cafe', 'menu_category', 'name', 'description', 'price',
-            'currency', 'image_url', 'availability_status', 'dietary_labels', 'is_signature'
+            'currency', 'image_url', 'image_public_id', 'availability_status', 'dietary_labels', 'is_signature'
         ]
 
 
@@ -88,7 +92,7 @@ class CafeDetailSerializer(serializers.ModelSerializer):
             'id', 'name', 'slug', 'tagline', 'description', 'address', 'location',
             'latitude', 'longitude', 'phone', 'email', 'website',
             'social_instagram', 'social_facebook', 'price_range',
-            'verification_status', 'publication_status', 'cover_image_url',
+            'verification_status', 'publication_status', 'cover_image_url', 'cover_image_public_id',
             'google_place_id', 'google_rating', 'google_user_ratings_total',
             'google_maps_url', 'google_sync_status', 'google_last_synced_at',
             'admin_notes', 'rejection_reason',
@@ -113,7 +117,7 @@ class CafeWriteSerializer(serializers.ModelSerializer):
             'id', 'name', 'tagline', 'description', 'address', 'location',
             'latitude', 'longitude', 'phone', 'email', 'website',
             'social_instagram', 'social_facebook', 'price_range',
-            'cover_image_url', 'category_ids', 'facility_ids',
+            'cover_image_url', 'cover_image_public_id', 'category_ids', 'facility_ids',
             'google_place_id',
             'google_rating', 'google_user_ratings_total', 'google_maps_url', 'google_sync_status',
             'verification_status', 'publication_status', 'is_sample_data'

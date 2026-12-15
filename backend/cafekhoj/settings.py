@@ -511,6 +511,14 @@ else:
 GOOGLE_PLACES_API_KEY = os.getenv('GOOGLE_PLACES_API_KEY', os.getenv('GOOGLE_MAPS_API_KEY', '')).strip()
 
 # ---------------------------------------------------------------------------
+# CLOUDINARY IMAGE STORAGE (Server-side only)
+# ---------------------------------------------------------------------------
+CLOUDINARY_CLOUD_NAME = os.getenv('CLOUDINARY_CLOUD_NAME', '').strip()
+CLOUDINARY_API_KEY = os.getenv('CLOUDINARY_API_KEY', '').strip()
+CLOUDINARY_API_SECRET = os.getenv('CLOUDINARY_API_SECRET', '').strip()
+CLOUDINARY_MAX_UPLOAD_BYTES = int(os.getenv('CLOUDINARY_MAX_UPLOAD_BYTES', str(5 * 1024 * 1024)))
+
+# ---------------------------------------------------------------------------
 # SECURITY & POLICIES
 # ---------------------------------------------------------------------------
 MAX_AUTHORIZED_DEVICES_PER_OPERATOR = 1

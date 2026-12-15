@@ -3,7 +3,8 @@ from .views import (
     CafeListView, CafeDetailView, CafeNearbyView, CafeCreateView, CafeUpdateView,
     CategoryListView, FacilityListView, MenuItemListCreateView, MenuItemDetailView,
     GlobalSearchView, AdminCafeListView, AdminCafeReviewView, AdminCafeSyncGoogleView,
-    CafeChangeRequestListCreateView, CafeChangeRequestReviewView
+    CafeChangeRequestListCreateView, CafeChangeRequestReviewView,
+    CafePhotoListCreateView, CafePhotoDeleteView
 )
 
 urlpatterns = [
@@ -11,6 +12,8 @@ urlpatterns = [
     path('cafes/', CafeListView.as_view(), name='cafe-list'),
     path('cafes/create/', CafeCreateView.as_view(), name='cafe-create'),
     path('cafes/nearby/', CafeNearbyView.as_view(), name='cafe-nearby'),
+    path('cafes/<int:cafe_id>/photos/', CafePhotoListCreateView.as_view(), name='cafe-photo-list-create'),
+    path('cafes/photos/<int:pk>/', CafePhotoDeleteView.as_view(), name='cafe-photo-delete'),
     path('cafes/<slug:slug>/', CafeDetailView.as_view(), name='cafe-detail'),
     path('cafes/<int:pk>/update/', CafeUpdateView.as_view(), name='cafe-update'),
     path('categories/', CategoryListView.as_view(), name='category-list'),

@@ -6,6 +6,7 @@ import { StarRating } from './StarRating';
 import { Badge } from './Badge';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import { FALLBACK_CAFE_IMAGE, getOptimizedImageUrl, getResponsiveSrcSet } from '../../utils/cloudinary';
 
 interface CafeCardProps {
   cafe: Cafe;
@@ -39,7 +40,9 @@ export const CafeCard: React.FC<CafeCardProps> = ({ cafe, layout = 'grid', onFav
   };
 
   const isVerified = cafe.verification_status === 'verified';
-  const coverUrl = cafe.cover_image_url || 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=800&q=80';
+  const rawCoverUrl = cafe.cover_image_url || FALLBACK_CAFE_IMAGE;
+  const coverUrl = getOptimizedImageUrl(rawCoverUrl, { width: 600, crop: 'fill' });
+  const coverSrcSet = getResponsiveSrcSet(rawCoverUrl, [400, 600, 900]);
 
   if (layout === 'horizontal') {
     return (
@@ -48,8 +51,14 @@ export const CafeCard: React.FC<CafeCardProps> = ({ cafe, layout = 'grid', onFav
         <Link to={`/cafes/${cafe.slug}`} className="w-full sm:w-56 h-48 sm:h-auto sm:min-h-[160px] rounded-xl overflow-hidden relative block flex-shrink-0 bg-cream-100">
           <img
             src={coverUrl}
+            srcSet={coverSrcSet}
+            sizes="(max-width: 640px) 100vw, 224px"
             alt={cafe.name}
             loading="lazy"
+            onError={(e) => {
+              const img = e.currentTarget as HTMLImageElement;
+              if (img.src !== FALLBACK_CAFE_IMAGE) img.src = FALLBACK_CAFE_IMAGE;
+            }}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
           />
           <button
@@ -121,8 +130,14 @@ export const CafeCard: React.FC<CafeCardProps> = ({ cafe, layout = 'grid', onFav
         <Link to={`/cafes/${cafe.slug}`} className="block w-full h-full">
           <img
             src={coverUrl}
+            srcSet={coverSrcSet}
+            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
             alt={cafe.name}
             loading="lazy"
+            onError={(e) => {
+              const img = e.currentTarget as HTMLImageElement;
+              if (img.src !== FALLBACK_CAFE_IMAGE) img.src = FALLBACK_CAFE_IMAGE;
+            }}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
           />
         </Link>

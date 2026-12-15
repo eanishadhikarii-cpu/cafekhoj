@@ -13,6 +13,7 @@ import { ReviewList } from '../components/reviews/ReviewList';
 import { ReviewModal } from '../components/reviews/ReviewModal';
 import { CafeCard } from '../components/common/CafeCard';
 import { useAuth } from '../context/AuthContext';
+import { FALLBACK_CAFE_IMAGE, getOptimizedImageUrl, getResponsiveSrcSet } from '../utils/cloudinary';
 
 export const CafeDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
@@ -180,7 +181,9 @@ export const CafeDetailPage: React.FC = () => {
   }
 
   const isVerified = cafe.verification_status === 'verified';
-  const coverUrl = cafe.cover_image_url || 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=1200&q=80';
+  const rawCoverUrl = cafe.cover_image_url || FALLBACK_CAFE_IMAGE;
+  const coverUrl = getOptimizedImageUrl(rawCoverUrl, { width: 1400, crop: 'limit' });
+  const coverSrcSet = getResponsiveSrcSet(rawCoverUrl, [600, 1000, 1400]);
   const canRespond = !!cafe.claimed_by_current_user;
 
   return (
@@ -189,7 +192,13 @@ export const CafeDetailPage: React.FC = () => {
       <div className="relative w-full h-72 sm:h-96 bg-espresso overflow-hidden">
         <img
           src={coverUrl}
+          srcSet={coverSrcSet}
+          sizes="100vw"
           alt={cafe.name}
+          onError={(e) => {
+            const img = e.currentTarget as HTMLImageElement;
+            if (img.src !== FALLBACK_CAFE_IMAGE) img.src = FALLBACK_CAFE_IMAGE;
+          }}
           className="w-full h-full object-cover opacity-85"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-espresso via-espresso/40 to-transparent" />
@@ -452,9 +461,18 @@ export const CafeDetailPage: React.FC = () => {
                     {cat.items?.map((item) => (
                       <div
                         key={item.id}
-                        className="p-4 rounded-2xl bg-cream-50/60 border border-latte/50 flex justify-between gap-4"
+                        className="p-4 rounded-2xl bg-cream-50/60 border border-latte/50 flex justify-between gap-4 items-start"
                       >
-                        <div className="space-y-1">
+                        <div className="flex items-start gap-3 min-w-0">
+                          {item.image_url && (
+                            <img
+                              src={getOptimizedImageUrl(item.image_url, { width: 160, height: 160, crop: 'fill' })}
+                              alt={item.name}
+                              loading="lazy"
+                              className="w-14 h-14 rounded-xl object-cover border border-latte flex-shrink-0"
+                            />
+                          )}
+                          <div className="space-y-1 min-w-0">
                           <div className="flex items-center gap-2">
                             <span className="font-bold text-sm text-espresso">{item.name}</span>
                             {item.is_signature && (
@@ -475,6 +493,7 @@ export const CafeDetailPage: React.FC = () => {
                         <span className="text-sm font-bold text-caramel whitespace-nowrap">
                           NPR {item.price}
                         </span>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -525,10 +544,22 @@ export const CafeDetailPage: React.FC = () => {
                 cafe.photos.map((photo) => (
                   <div key={photo.id} className="h-64 rounded-2xl overflow-hidden border border-latte bg-cream-100 group relative">
                     <img
-                      src={photo.image_url}
+                      src={getOptimizedImageUrl(photo.image_url, { width: 700, crop: 'limit' })}
+                      srcSet={getResponsiveSrcSet(photo.image_url, [400, 700, 1000])}
+                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                       alt={photo.alt_text || photo.caption || cafe.name}
+                      loading="lazy"
+                      onError={(e) => {
+                        const img = e.currentTarget as HTMLImageElement;
+                        if (img.src !== FALLBACK_CAFE_IMAGE) img.src = FALLBACK_CAFE_IMAGE;
+                      }}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
+                    {photo.image_type && photo.image_type !== 'gallery' && (
+                      <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-espresso/80 text-cream">
+                        {photo.image_type}
+                      </span>
+                    )}
                     {photo.caption && (
                       <div className="absolute inset-x-0 bottom-0 p-3 bg-gradient-to-t from-espresso/80 to-transparent text-cream text-xs">
                         {photo.caption}

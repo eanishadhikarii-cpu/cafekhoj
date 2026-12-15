@@ -3,6 +3,8 @@ import { Sparkles, Plus, AlertCircle, CheckCircle, Calendar, Tag } from 'lucide-
 import { api } from '../../services/api';
 import { Promotion, Cafe } from '../../types';
 import { useAuth } from '../../context/AuthContext';
+import { ImageUploadField } from '../../components/common/ImageUploadField';
+import { getOptimizedImageUrl } from '../../utils/cloudinary';
 
 export const BusinessPromotionsPage: React.FC = () => {
   const { user } = useAuth();
@@ -16,6 +18,8 @@ export const BusinessPromotionsPage: React.FC = () => {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [isSponsored, setIsSponsored] = useState(false);
+  const [bannerUrl, setBannerUrl] = useState('');
+  const [bannerPublicId, setBannerPublicId] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -46,6 +50,8 @@ export const BusinessPromotionsPage: React.FC = () => {
         start_at: startIso,
         end_at: endIso,
         discount_percentage: discount ? parseInt(discount) : null,
+        banner_url: bannerUrl.trim(),
+        banner_public_id: bannerPublicId.trim(),
         is_sponsored: isSponsored,
         status: 'active',
       });
@@ -55,6 +61,8 @@ export const BusinessPromotionsPage: React.FC = () => {
       setTitle('');
       setDescription('');
       setDiscount('');
+      setBannerUrl('');
+      setBannerPublicId('');
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to publish promotion.');
     } finally {
@@ -145,6 +153,18 @@ export const BusinessPromotionsPage: React.FC = () => {
             />
           </div>
 
+          <ImageUploadField
+            label="Promotional Banner (Optional)"
+            imageType="banner"
+            cafeId={selectedCafeId || undefined}
+            value={bannerUrl}
+            onChange={(url, pubId) => {
+              setBannerUrl(url);
+              setBannerPublicId(pubId || '');
+            }}
+            helperText="Upload a promotional banner image (JPG, PNG, WEBP up to 5 MB)."
+          />
+
           <div className="p-3 rounded-2xl bg-cream-100/70 border border-latte flex items-center gap-2 text-xs">
             <input
               type="checkbox"
@@ -171,6 +191,16 @@ export const BusinessPromotionsPage: React.FC = () => {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {promotions.map((promo) => (
           <div key={promo.id} className="bg-white rounded-3xl p-6 border border-latte shadow-warm space-y-3">
+            {promo.banner_url && (
+              <div className="h-40 rounded-2xl overflow-hidden border border-latte/50 bg-cream-100">
+                <img
+                  src={getOptimizedImageUrl(promo.banner_url, { width: 800, crop: 'fill' })}
+                  alt={promo.title}
+                  loading="lazy"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            )}
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-bold uppercase tracking-wider text-caramel">
                 {promo.cafe_name || 'Your Cafe'}

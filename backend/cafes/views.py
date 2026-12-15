@@ -13,12 +13,19 @@ from .models import (
 from .serializers import (
     CategorySerializer, FacilitySerializer, CafeListSerializer,
     CafeDetailSerializer, CafeWriteSerializer, MenuItemSerializer,
-    MenuCategorySerializer, CafeChangeRequestSerializer
+    MenuCategorySerializer, CafeChangeRequestSerializer, CafePhotoSerializer
 )
 from .google_places import sync_cafe_google_places
 from reviews.models import Favourite
 from business.models import BusinessMembership
 from core.models import Location, AdminNotification
+from core.cloudinary_service import (
+    CloudinaryConfigurationError,
+    CloudinaryUploadError,
+    ImageValidationError,
+    delete_image_from_cloudinary,
+    upload_image_to_cloudinary,
+)
 
 
 def haversine_distance(lat1, lon1, lat2, lon2):
@@ -267,7 +274,10 @@ class CafeUpdateView(generics.UpdateAPIView):
             self.permission_denied(request, message="You are not authorized to edit this cafe listing.")
 
     def perform_update(self, serializer):
+        old_cover_pub = serializer.instance.cover_image_public_id
         cafe = serializer.save()
+        if old_cover_pub and cafe.cover_image_public_id != old_cover_pub:
+            delete_image_from_cloudinary(old_cover_pub)
         # If place ID changed or provided and not yet synced, sync Google Places
         if cafe.google_place_id and cafe.google_sync_status != 'synced':
             sync_cafe_google_places(cafe)
@@ -455,7 +465,130 @@ class MenuItemDetailView(generics.RetrieveUpdateDestroyAPIView):
         if not self.request.user.is_platform_admin():
             if not BusinessMembership.objects.filter(cafe=instance.cafe, user=self.request.user).exists():
                 raise PermissionDenied("You do not manage this cafe.")
+        if instance.image_public_id:
+            delete_image_from_cloudinary(instance.image_public_id)
         instance.delete()
+
+
+class CafePhotoListCreateView(views.APIView):
+    """
+    GET: Publicly lists approved photos for a cafe (owners/admins see all).
+    POST: Authorized cafe owners or admins can add gallery, interior, exterior, menu, food, or cover photos.
+    """
+    permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+
+    def get(self, request, cafe_id):
+        cafe = get_object_or_404(Cafe, pk=cafe_id)
+        photos = cafe.photos.all()
+        user = request.user
+        is_authorized = bool(
+            user.is_authenticated
+            and (user.is_platform_admin() or BusinessMembership.objects.filter(cafe=cafe, user=user).exists())
+        )
+        if not is_authorized:
+            photos = photos.filter(moderation_status='approved')
+        return Response(CafePhotoSerializer(photos, many=True).data)
+
+    def post(self, request, cafe_id):
+        cafe = get_object_or_404(Cafe, pk=cafe_id)
+        if not request.user.is_platform_admin():
+            if not BusinessMembership.objects.filter(cafe=cafe, user=request.user).exists():
+                raise PermissionDenied("You do not manage this cafe.")
+
+        image_type = (request.data.get('image_type') or 'gallery').strip()
+        valid_types = {c[0] for c in CafePhoto.IMAGE_TYPE_CHOICES}
+        if image_type not in valid_types:
+            image_type = 'gallery'
+
+        folder_map = {
+            'cover': 'cafe_cover',
+            'gallery': 'cafe_gallery',
+            'interior': 'cafe_interior',
+            'exterior': 'cafe_exterior',
+            'menu': 'menu',
+            'food': 'food',
+        }
+
+        uploaded_file = request.FILES.get('image') or request.FILES.get('file')
+        image_url = (request.data.get('image_url') or '').strip()
+        public_id = (request.data.get('cloudinary_public_id') or '').strip()
+
+        if uploaded_file is not None:
+            try:
+                upload_res = upload_image_to_cloudinary(
+                    uploaded_file,
+                    image_type=folder_map.get(image_type, 'cafe_gallery'),
+                    cafe_id=cafe.id,
+                )
+            except ImageValidationError as exc:
+                return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            except CloudinaryConfigurationError as exc:
+                return Response({'error': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            except CloudinaryUploadError as exc:
+                return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+            image_url = upload_res['secure_url']
+            public_id = upload_res['public_id']
+
+        if not image_url:
+            return Response({'error': 'An image file or image_url is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        is_cover_raw = request.data.get('is_cover', False)
+        is_cover = str(is_cover_raw).lower() in ('true', '1', 'yes') if not isinstance(is_cover_raw, bool) else is_cover_raw
+        try:
+            display_order = int(request.data.get('display_order') or 0)
+        except (TypeError, ValueError):
+            display_order = 0
+
+        photo = CafePhoto.objects.create(
+            cafe=cafe,
+            image_url=image_url,
+            cloudinary_public_id=public_id,
+            image_type=image_type,
+            caption=(request.data.get('caption') or '')[:200],
+            alt_text=(request.data.get('alt_text') or cafe.name)[:200],
+            attribution=(request.data.get('attribution') or '')[:150],
+            display_order=max(0, display_order),
+            is_cover=is_cover,
+            uploaded_by=request.user,
+            moderation_status='approved',
+        )
+
+        if is_cover:
+            old_cover_pub = cafe.cover_image_public_id
+            cafe.cover_image_url = image_url
+            cafe.cover_image_public_id = public_id
+            cafe.save(update_fields=['cover_image_url', 'cover_image_public_id'])
+            if old_cover_pub and old_cover_pub != public_id:
+                delete_image_from_cloudinary(old_cover_pub)
+
+        return Response(CafePhotoSerializer(photo).data, status=status.HTTP_201_CREATED)
+
+
+class CafePhotoDeleteView(views.APIView):
+    """
+    DELETE: Removes a cafe photo from both Cloudinary and PostgreSQL.
+    Restricted to authorized cafe owners, the uploader, or platform admins.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def delete(self, request, pk):
+        photo = get_object_or_404(CafePhoto, pk=pk)
+        cafe = photo.cafe
+
+        is_owner = BusinessMembership.objects.filter(cafe=cafe, user=request.user).exists()
+        if not (request.user.is_platform_admin() or is_owner or photo.uploaded_by_id == request.user.id):
+            raise PermissionDenied("You are not authorized to delete this photo.")
+
+        if photo.cloudinary_public_id:
+            delete_image_from_cloudinary(photo.cloudinary_public_id)
+
+        if cafe.cover_image_url == photo.image_url:
+            cafe.cover_image_url = ''
+            cafe.cover_image_public_id = ''
+            cafe.save(update_fields=['cover_image_url', 'cover_image_public_id'])
+
+        photo.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class GlobalSearchView(views.APIView):

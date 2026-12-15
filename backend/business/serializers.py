@@ -54,7 +54,7 @@ class PromotionSerializer(serializers.ModelSerializer):
         model = Promotion
         fields = [
             'id', 'cafe', 'cafe_name', 'title', 'description', 'start_at', 'end_at',
-            'status', 'is_sponsored', 'banner_url', 'discount_percentage', 'terms',
+            'status', 'is_sponsored', 'banner_url', 'banner_public_id', 'discount_percentage', 'terms',
             'click_count', 'created_at'
         ]
         read_only_fields = ['id', 'click_count', 'created_at']

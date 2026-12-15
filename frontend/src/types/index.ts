@@ -10,6 +10,7 @@ export interface User {
   operator_relationship?: 'owner' | 'manager' | 'staff' | null;
   phone?: string;
   avatar_url?: string;
+  avatar_public_id?: string;
   bio?: string;
   is_email_verified: boolean;
   created_at: string;
@@ -57,6 +58,8 @@ export interface OpeningHour {
 export interface CafePhoto {
   id: number;
   image_url: string;
+  cloudinary_public_id?: string;
+  image_type?: 'gallery' | 'interior' | 'exterior' | 'menu' | 'food' | 'cover';
   caption?: string;
   alt_text?: string;
   attribution?: string;
@@ -74,6 +77,7 @@ export interface MenuItem {
   price: string | number;
   currency: string;
   image_url?: string;
+  image_public_id?: string;
   availability_status: 'available' | 'out_of_stock' | 'seasonal';
   dietary_labels?: string;
   is_signature: boolean;
@@ -106,6 +110,7 @@ export interface Cafe {
   verification_status: 'unverified' | 'pending' | 'pending_verification' | 'verified' | 'verification_rejected' | 'temp_closed' | 'permanently_closed' | 'archived';
   publication_status: 'draft' | 'pending_review' | 'approved' | 'published' | 'rejected' | 'suspended' | 'archived';
   cover_image_url?: string;
+  cover_image_public_id?: string;
   average_rating: number | string;
   review_count: number;
   google_place_id?: string | null;
@@ -243,6 +248,7 @@ export interface Promotion {
   status: 'draft' | 'pending_approval' | 'active' | 'expired' | 'rejected';
   is_sponsored: boolean;
   banner_url?: string;
+  banner_public_id?: string;
   discount_percentage?: number;
   terms?: string;
   click_count: number;

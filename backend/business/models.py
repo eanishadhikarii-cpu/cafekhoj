@@ -122,6 +122,7 @@ class Promotion(models.Model):
         help_text="If true, displays with explicit 'Sponsored Placement' badge per advertising standards."
     )
     banner_url = models.URLField(max_length=500, blank=True)
+    banner_public_id = models.CharField(max_length=255, blank=True, default='')
     discount_percentage = models.PositiveIntegerField(null=True, blank=True)
     terms = models.TextField(blank=True)
     click_count = models.PositiveIntegerField(default=0)

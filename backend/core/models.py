@@ -29,6 +29,7 @@ class User(AbstractUser):
     )
     phone = models.CharField(max_length=20, blank=True, null=True)
     avatar_url = models.URLField(max_length=500, blank=True, null=True)
+    avatar_public_id = models.CharField(max_length=255, blank=True, default='')
     bio = models.TextField(blank=True, null=True)
     is_email_verified = models.BooleanField(default=False)
     terms_accepted_at = models.DateTimeField(null=True, blank=True)

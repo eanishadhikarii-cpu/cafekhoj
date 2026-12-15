@@ -7,6 +7,7 @@ from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import views, generics, status, permissions
+from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -24,6 +25,14 @@ from .serializers import (
     PasswordResetConfirmSerializer
 )
 from .email import send_otp_verification_email, send_password_reset_email
+from .cloudinary_service import (
+    CLOUDINARY_FOLDER_MAP,
+    CloudinaryConfigurationError,
+    CloudinaryUploadError,
+    ImageValidationError,
+    delete_image_from_cloudinary,
+    upload_image_to_cloudinary,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -438,10 +447,69 @@ class MeView(views.APIView):
         return Response(UserSerializer(request.user).data)
 
     def patch(self, request):
+        old_public_id = request.user.avatar_public_id
         serializer = UserSerializer(request.user, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        updated_user = serializer.save()
+        if old_public_id and updated_user.avatar_public_id != old_public_id:
+            delete_image_from_cloudinary(old_public_id)
         return Response(serializer.data)
+
+
+class ImageUploadView(views.APIView):
+    """
+    Secure authenticated endpoint to validate and upload images to Cloudinary.
+    Never exposes Cloudinary API secrets to the client.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        uploaded_file = request.FILES.get('image') or request.FILES.get('file')
+        image_type = (request.data.get('image_type') or 'cafe_gallery').strip()
+        raw_cafe_id = request.data.get('cafe_id')
+
+        if image_type not in CLOUDINARY_FOLDER_MAP:
+            return Response(
+                {'error': f"Invalid image_type. Allowed: {', '.join(CLOUDINARY_FOLDER_MAP.keys())}."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        cafe_id = None
+        if raw_cafe_id not in (None, '', 'null', 'undefined'):
+            try:
+                cafe_id = int(raw_cafe_id)
+            except (TypeError, ValueError):
+                return Response({'error': 'Invalid cafe_id.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if image_type != 'profile':
+            if cafe_id is not None:
+                from cafes.models import Cafe
+                from business.models import BusinessMembership
+                cafe = get_object_or_404(Cafe, pk=cafe_id)
+                if not request.user.is_platform_admin():
+                    is_member = BusinessMembership.objects.filter(cafe=cafe, user=request.user).exists()
+                    if not is_member:
+                        return Response(
+                            {'error': 'You are not authorized to upload images for this cafe.'},
+                            status=status.HTTP_403_FORBIDDEN,
+                        )
+            elif not (request.user.is_business_owner() or request.user.is_platform_admin()):
+                return Response(
+                    {'error': 'Cafe Operator or Administrator permissions are required for this upload type.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        try:
+            result = upload_image_to_cloudinary(uploaded_file, image_type=image_type, cafe_id=cafe_id)
+        except ImageValidationError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except CloudinaryConfigurationError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        except CloudinaryUploadError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+        return Response(result, status=status.HTTP_201_CREATED)
 
 
 # -------------------------------------------------------------
