@@ -9,15 +9,15 @@ import {
 } from 'lucide-react';
 
 interface FooterSection {
-  id: 'explore' | 'locations' | 'business';
+  id: 'discover' | 'locations' | 'business';
   title: string;
   links: { label: string; to: string; isCta?: boolean }[];
 }
 
 const FOOTER_SECTIONS: FooterSection[] = [
   {
-    id: 'explore',
-    title: 'Explore',
+    id: 'discover',
+    title: 'Discover',
     links: [
       { label: 'All Cafes', to: '/explore' },
       { label: 'Interactive Map', to: '/map' },
@@ -29,17 +29,17 @@ const FOOTER_SECTIONS: FooterSection[] = [
   },
   {
     id: 'locations',
-    title: 'Discover Jhapa',
+    title: 'Locations',
     links: [
-      { label: 'Cafes in Birtamode', to: '/locations/birtamode' },
-      { label: 'Cafes in Damak', to: '/locations/damak' },
+      { label: 'Birtamode', to: '/locations/birtamode' },
+      { label: 'Damak', to: '/locations/damak' },
       { label: 'Jhapa District Guide', to: '/locations/jhapa' },
       { label: 'Student Friendly Hubs', to: '/collections/study-friendly-birtamode' },
     ],
   },
   {
     id: 'business',
-    title: 'For Businesses',
+    title: 'Business',
     links: [
       { label: 'Merchant Portal', to: '/business' },
       { label: 'Claim Your Listing', to: '/business/claim', isCta: true },
@@ -52,7 +52,7 @@ const FOOTER_SECTIONS: FooterSection[] = [
 
 export const Footer: React.FC = () => {
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
-    explore: true,
+    discover: true,
     locations: false,
     business: false,
   });
@@ -62,11 +62,11 @@ export const Footer: React.FC = () => {
   };
 
   return (
-    <footer className="bg-espresso text-cream-100 border-t border-coffee-700 mt-16 sm:mt-20">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 sm:pt-16 pb-8 sm:pb-10 space-y-8 sm:space-y-10">
-        {/* Main 4-Column Desktop Grid + Mobile Stacked Header & Accordions */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-10 pb-8 sm:pb-10 border-b border-coffee-700/80">
-          {/* Column 1: Brand Identity */}
+    <footer className="bg-espresso text-cream-100 border-t border-coffee-700/80 mt-16 sm:mt-20">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 sm:pt-16 pb-8 sm:pb-10 space-y-8">
+        {/* Main 4-Column Desktop Grid & Mobile Stacked Layout */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12 pb-8 sm:pb-10 border-b border-coffee-700/70">
+          {/* Column 1: Brand Section */}
           <div className="md:col-span-12 lg:col-span-5 space-y-4">
             <Link
               to="/"
@@ -75,27 +75,26 @@ export const Footer: React.FC = () => {
               <img
                 src="/logo.png"
                 alt="CafeKhoj logo"
-                className="w-11 h-11 sm:w-12 sm:h-12 rounded-full object-cover shadow-warm border border-caramel/40 flex-shrink-0 group-hover:scale-105 transition-transform"
+                className="w-11 h-11 rounded-full object-cover border border-caramel/40 flex-shrink-0 group-hover:scale-105 transition-transform"
               />
               <div>
                 <span className="font-serif text-2xl font-bold tracking-tight text-cream block leading-none">
                   Cafe<span className="text-caramel">Khoj</span>
                 </span>
-                <span className="text-[11px] font-medium text-caramel/90 tracking-wide mt-1 block">
+                <span className="text-[11px] font-medium text-caramel tracking-wide mt-1 block">
                   Find Your Vibe. Discover Your Cafe.
                 </span>
               </div>
             </Link>
 
-            <p className="text-xs sm:text-[13px] text-latte-200 leading-relaxed max-w-md break-words">
-              Nepal&apos;s dedicated cafe discovery and community review platform, highlighting specialty brews, study nooks, date-night ambiance, and local artisans across Jhapa District.
+            <p className="text-xs sm:text-[13px] text-latte-200 leading-relaxed max-w-sm break-words">
+              Discover specialty coffee, cozy study spaces, date-night destinations and hidden gems across Jhapa.
             </p>
 
-            {/* Configured Contact / Support Link */}
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <a
                 href="mailto:cafekhojnp@gmail.com"
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-coffee-700/60 hover:bg-coffee-700 border border-coffee-600/80 text-xs text-cream-100 hover:text-caramel transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel"
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-coffee-700/50 hover:bg-coffee-700 border border-coffee-600/70 text-xs text-latte-100 hover:text-caramel transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel"
               >
                 <Mail className="w-3.5 h-3.5 text-caramel flex-shrink-0" />
                 <span>cafekhojnp@gmail.com</span>
@@ -107,7 +106,7 @@ export const Footer: React.FC = () => {
           <div className="hidden md:grid md:col-span-12 lg:col-span-7 md:grid-cols-3 gap-8">
             {FOOTER_SECTIONS.map((section) => (
               <nav key={section.id} aria-label={section.title} className="space-y-3.5">
-                <h3 className="font-serif text-sm font-bold text-cream uppercase tracking-wider">
+                <h3 className="font-serif text-xs font-bold text-cream uppercase tracking-widest">
                   {section.title}
                 </h3>
                 <ul className="space-y-2 text-xs text-latte-200">
@@ -116,7 +115,7 @@ export const Footer: React.FC = () => {
                       {item.isCta ? (
                         <Link
                           to={item.to}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 -ml-1 rounded-full bg-caramel/15 hover:bg-caramel text-caramel hover:text-white font-semibold border border-caramel/40 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 -ml-1 rounded-full bg-caramel/15 hover:bg-caramel text-caramel hover:text-white font-semibold border border-caramel/35 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel"
                         >
                           <span>{item.label}</span>
                           <ArrowUpRight className="w-3.5 h-3.5" />
@@ -124,7 +123,7 @@ export const Footer: React.FC = () => {
                       ) : (
                         <Link
                           to={item.to}
-                          className="inline-block py-1 hover:text-caramel transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel rounded"
+                          className="inline-block py-1 hover:text-caramel hover:translate-x-0.5 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel rounded"
                         >
                           {item.label}
                         </Link>
@@ -144,7 +143,7 @@ export const Footer: React.FC = () => {
           </div>
 
           {/* Mobile Collapsible Accordions (< 768px) */}
-          <div className="md:hidden divide-y divide-coffee-700/80 border-t border-b border-coffee-700/80">
+          <div className="md:hidden divide-y divide-coffee-700/70 border-t border-b border-coffee-700/70">
             {FOOTER_SECTIONS.map((section) => {
               const isOpen = !!openSections[section.id];
               const panelId = `footer-panel-${section.id}`;
@@ -173,7 +172,7 @@ export const Footer: React.FC = () => {
                             {item.isCta ? (
                               <Link
                                 to={item.to}
-                                className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 my-1 rounded-full bg-caramel/15 hover:bg-caramel text-caramel hover:text-white font-semibold border border-caramel/40 transition-all"
+                                className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 my-1 rounded-full bg-caramel/15 hover:bg-caramel text-caramel hover:text-white font-semibold border border-caramel/35 transition-all"
                               >
                                 <span>{item.label}</span>
                                 <ArrowUpRight className="w-3.5 h-3.5" />
@@ -204,47 +203,47 @@ export const Footer: React.FC = () => {
           </div>
         </div>
 
-        {/* Trust and Transparency Section */}
-        <div className="rounded-2xl bg-coffee-700/40 border border-coffee-600/60 px-4 py-4 sm:px-6 sm:py-4 flex flex-col sm:flex-row sm:items-center gap-3">
-          <div className="w-8 h-8 rounded-xl bg-sage-600/20 border border-sage-400/30 flex items-center justify-center flex-shrink-0">
+        {/* Trust Section */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 pb-8 border-b border-coffee-700/70">
+          <div className="w-8 h-8 rounded-lg bg-sage-600/20 border border-sage-400/30 flex items-center justify-center flex-shrink-0">
             <ShieldCheck className="w-4 h-4 text-sage-400" />
           </div>
           <div className="space-y-0.5 text-xs leading-relaxed">
             <p className="font-bold text-cream">Honest, Independent Reviews.</p>
             <p className="text-latte-200">
-              Demo records are clearly identified. We believe in transparent cafe discovery and authentic community experiences.
+              Demo records are clearly identified. Discover local cafes with transparency and confidence.
             </p>
           </div>
         </div>
 
-        {/* Secondary Navigation & Copyright */}
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pt-2 text-xs text-latte-300">
-          <nav aria-label="Legal and support" className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {/* Bottom Bar */}
+        <div className="flex flex-col-reverse md:flex-row items-start md:items-center justify-between gap-4 text-xs text-latte-300">
+          <p className="text-[11px] sm:text-xs text-latte-300/90">
+            © 2026 CafeKhoj Nepal. All rights reserved.
+          </p>
+
+          <nav aria-label="Legal and support" className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <Link
               to="/privacy"
               className="py-1 hover:text-caramel transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel rounded"
             >
               Privacy Policy
             </Link>
-            <span aria-hidden="true" className="text-coffee-500">•</span>
+            <span aria-hidden="true" className="text-coffee-500">|</span>
             <Link
               to="/terms"
               className="py-1 hover:text-caramel transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel rounded"
             >
               Terms of Service
             </Link>
-            <span aria-hidden="true" className="text-coffee-500">•</span>
+            <span aria-hidden="true" className="text-coffee-500">|</span>
             <Link
               to="/contact"
               className="py-1 hover:text-caramel transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel rounded"
             >
-              Contact Support
+              Contact
             </Link>
           </nav>
-
-          <p className="text-[11px] sm:text-xs text-latte-300/90">
-            © 2026 CafeKhoj Nepal. All rights reserved.
-          </p>
         </div>
       </div>
     </footer>
