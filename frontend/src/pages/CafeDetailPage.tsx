@@ -187,7 +187,7 @@ export const CafeDetailPage: React.FC = () => {
   const canRespond = !!cafe.claimed_by_current_user;
 
   return (
-    <div className="space-y-8 pb-16">
+    <div className="space-y-8 pb-10">
       {/* 1. Header & Cover Hero */}
       <div className="relative w-full h-72 sm:h-96 bg-espresso overflow-hidden">
         <img

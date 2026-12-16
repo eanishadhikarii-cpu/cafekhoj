@@ -9,15 +9,15 @@ import {
 } from 'lucide-react';
 
 interface FooterSection {
-  id: 'discover' | 'locations' | 'business';
+  id: 'explore' | 'locations' | 'business';
   title: string;
   links: { label: string; to: string; isCta?: boolean }[];
 }
 
 const FOOTER_SECTIONS: FooterSection[] = [
   {
-    id: 'discover',
-    title: 'Discover',
+    id: 'explore',
+    title: 'Explore',
     links: [
       { label: 'All Cafes', to: '/explore' },
       { label: 'Interactive Map', to: '/map' },
@@ -29,17 +29,17 @@ const FOOTER_SECTIONS: FooterSection[] = [
   },
   {
     id: 'locations',
-    title: 'Locations',
+    title: 'Discover Jhapa',
     links: [
-      { label: 'Birtamode', to: '/locations/birtamode' },
-      { label: 'Damak', to: '/locations/damak' },
+      { label: 'Cafes in Birtamode', to: '/locations/birtamode' },
+      { label: 'Cafes in Damak', to: '/locations/damak' },
       { label: 'Jhapa District Guide', to: '/locations/jhapa' },
       { label: 'Student Friendly Hubs', to: '/collections/study-friendly-birtamode' },
     ],
   },
   {
     id: 'business',
-    title: 'Business',
+    title: 'For Businesses',
     links: [
       { label: 'Merchant Portal', to: '/business' },
       { label: 'Claim Your Listing', to: '/business/claim', isCta: true },
@@ -52,7 +52,7 @@ const FOOTER_SECTIONS: FooterSection[] = [
 
 export const Footer: React.FC = () => {
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
-    discover: true,
+    explore: false,
     locations: false,
     business: false,
   });
@@ -62,39 +62,39 @@ export const Footer: React.FC = () => {
   };
 
   return (
-    <footer className="bg-espresso text-cream-100 border-t border-coffee-700/80 mt-16 sm:mt-20">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 sm:pt-16 pb-8 sm:pb-10 space-y-8">
+    <footer className="bg-espresso text-cream-100 border-t border-coffee-700/80 mt-4">
+      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-9 pb-7 sm:pt-10 sm:pb-8">
         {/* Main 4-Column Desktop Grid & Mobile Stacked Layout */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12 pb-8 sm:pb-10 border-b border-coffee-700/70">
-          {/* Column 1: Brand Section */}
-          <div className="md:col-span-12 lg:col-span-5 space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 pb-6 border-b border-coffee-700/70 items-start">
+          {/* Column 1: Brand */}
+          <div className="lg:col-span-4 space-y-2.5">
             <Link
               to="/"
-              className="inline-flex items-center gap-3 group focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel rounded-xl"
+              className="inline-flex items-center gap-2.5 group focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel rounded-lg"
             >
               <img
                 src="/logo.png"
                 alt="CafeKhoj logo"
-                className="w-11 h-11 rounded-full object-cover border border-caramel/40 flex-shrink-0 group-hover:scale-105 transition-transform"
+                className="w-9 h-9 rounded-full object-cover border border-caramel/40 flex-shrink-0 group-hover:scale-105 transition-transform"
               />
               <div>
-                <span className="font-serif text-2xl font-bold tracking-tight text-cream block leading-none">
+                <span className="font-serif text-lg font-bold tracking-tight text-cream block leading-none">
                   Cafe<span className="text-caramel">Khoj</span>
                 </span>
-                <span className="text-[11px] font-medium text-caramel tracking-wide mt-1 block">
+                <span className="text-[11px] font-medium text-caramel tracking-wide mt-0.5 block">
                   Find Your Vibe. Discover Your Cafe.
                 </span>
               </div>
             </Link>
 
-            <p className="text-xs sm:text-[13px] text-latte-200 leading-relaxed max-w-sm break-words">
-              Discover specialty coffee, cozy study spaces, date-night destinations and hidden gems across Jhapa.
+            <p className="text-xs text-latte-200 leading-relaxed max-w-xs break-words">
+              Discover specialty coffee, cozy study spaces and hidden gems across Jhapa.
             </p>
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="pt-0.5">
               <a
                 href="mailto:cafekhojnp@gmail.com"
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-coffee-700/50 hover:bg-coffee-700 border border-coffee-600/70 text-xs text-latte-100 hover:text-caramel transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel"
+                className="inline-flex items-center gap-1.5 text-xs text-latte-200 hover:text-caramel transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel rounded"
               >
                 <Mail className="w-3.5 h-3.5 text-caramel flex-shrink-0" />
                 <span>cafekhojnp@gmail.com</span>
@@ -103,27 +103,27 @@ export const Footer: React.FC = () => {
           </div>
 
           {/* Desktop / Tablet Columns 2, 3, 4 */}
-          <div className="hidden md:grid md:col-span-12 lg:col-span-7 md:grid-cols-3 gap-8">
+          <div className="hidden md:grid lg:col-span-8 md:grid-cols-3 gap-6 lg:gap-8">
             {FOOTER_SECTIONS.map((section) => (
-              <nav key={section.id} aria-label={section.title} className="space-y-3.5">
-                <h3 className="font-serif text-xs font-bold text-cream uppercase tracking-widest">
+              <nav key={section.id} aria-label={section.title} className="space-y-2.5">
+                <h3 className="font-serif text-xs font-bold text-cream uppercase tracking-wider">
                   {section.title}
                 </h3>
-                <ul className="space-y-2 text-xs text-latte-200">
+                <ul className="space-y-1.5 text-xs text-latte-200">
                   {section.links.map((item) => (
                     <li key={item.to}>
                       {item.isCta ? (
                         <Link
                           to={item.to}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 -ml-1 rounded-full bg-caramel/15 hover:bg-caramel text-caramel hover:text-white font-semibold border border-caramel/35 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel"
+                          className="inline-flex items-center gap-1 text-caramel hover:text-white font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel rounded"
                         >
                           <span>{item.label}</span>
-                          <ArrowUpRight className="w-3.5 h-3.5" />
+                          <ArrowUpRight className="w-3 h-3" />
                         </Link>
                       ) : (
                         <Link
                           to={item.to}
-                          className="inline-block py-1 hover:text-caramel hover:translate-x-0.5 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel rounded"
+                          className="inline-block hover:text-caramel transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel rounded"
                         >
                           {item.label}
                         </Link>
@@ -133,8 +133,8 @@ export const Footer: React.FC = () => {
                 </ul>
 
                 {section.id === 'locations' && (
-                  <div className="pt-2 flex items-start gap-1.5 text-[11px] text-latte-300 leading-snug">
-                    <MapPin className="w-3.5 h-3.5 text-caramel flex-shrink-0 mt-0.5" />
+                  <div className="pt-1 flex items-center gap-1.5 text-[11px] text-latte-300">
+                    <MapPin className="w-3 h-3 text-caramel flex-shrink-0" />
                     <span>Birtamode &amp; Jhapa, Koshi Province, Nepal</span>
                   </div>
                 )}
@@ -142,19 +142,19 @@ export const Footer: React.FC = () => {
             ))}
           </div>
 
-          {/* Mobile Collapsible Accordions (< 768px) */}
-          <div className="md:hidden divide-y divide-coffee-700/70 border-t border-b border-coffee-700/70">
+          {/* Mobile Compact Collapsible Accordions (< 768px) */}
+          <div className="md:hidden divide-y divide-coffee-700/70 border-t border-coffee-700/70">
             {FOOTER_SECTIONS.map((section) => {
               const isOpen = !!openSections[section.id];
               const panelId = `footer-panel-${section.id}`;
               return (
-                <div key={section.id} className="py-1">
+                <div key={section.id}>
                   <button
                     type="button"
                     onClick={() => toggleSection(section.id)}
                     aria-expanded={isOpen}
                     aria-controls={panelId}
-                    className="w-full min-h-[48px] py-3 flex items-center justify-between text-left font-serif text-sm font-bold text-cream tracking-wide focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel rounded-lg"
+                    className="w-full min-h-[44px] py-2 flex items-center justify-between text-left font-serif text-xs font-bold uppercase tracking-wider text-cream focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel rounded"
                   >
                     <span>{section.title}</span>
                     <ChevronDown
@@ -165,33 +165,28 @@ export const Footer: React.FC = () => {
                   </button>
 
                   {isOpen && (
-                    <nav id={panelId} aria-label={section.title} className="pb-4 pt-1 space-y-1">
+                    <nav id={panelId} aria-label={section.title} className="pb-3 pt-0.5 space-y-1">
                       <ul className="space-y-1 text-xs text-latte-200">
                         {section.links.map((item) => (
                           <li key={item.to}>
-                            {item.isCta ? (
-                              <Link
-                                to={item.to}
-                                className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 my-1 rounded-full bg-caramel/15 hover:bg-caramel text-caramel hover:text-white font-semibold border border-caramel/35 transition-all"
-                              >
-                                <span>{item.label}</span>
-                                <ArrowUpRight className="w-3.5 h-3.5" />
-                              </Link>
-                            ) : (
-                              <Link
-                                to={item.to}
-                                className="flex items-center min-h-[42px] py-1.5 text-latte-200 hover:text-caramel transition-colors"
-                              >
-                                {item.label}
-                              </Link>
-                            )}
+                            <Link
+                              to={item.to}
+                              className={`flex items-center min-h-[36px] py-1 transition-colors ${
+                                item.isCta
+                                  ? 'text-caramel font-semibold hover:text-white gap-1'
+                                  : 'text-latte-200 hover:text-caramel'
+                              }`}
+                            >
+                              <span>{item.label}</span>
+                              {item.isCta && <ArrowUpRight className="w-3 h-3" />}
+                            </Link>
                           </li>
                         ))}
                       </ul>
 
                       {section.id === 'locations' && (
-                        <div className="pt-2 flex items-center gap-1.5 text-[11px] text-latte-300">
-                          <MapPin className="w-3.5 h-3.5 text-caramel flex-shrink-0" />
+                        <div className="pt-1 flex items-center gap-1.5 text-[11px] text-latte-300">
+                          <MapPin className="w-3 h-3 text-caramel flex-shrink-0" />
                           <span>Birtamode &amp; Jhapa, Koshi Province, Nepal</span>
                         </div>
                       )}
@@ -203,45 +198,30 @@ export const Footer: React.FC = () => {
           </div>
         </div>
 
-        {/* Trust Section */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 pb-8 border-b border-coffee-700/70">
-          <div className="w-8 h-8 rounded-lg bg-sage-600/20 border border-sage-400/30 flex items-center justify-center flex-shrink-0">
-            <ShieldCheck className="w-4 h-4 text-sage-400" />
-          </div>
-          <div className="space-y-0.5 text-xs leading-relaxed">
-            <p className="font-bold text-cream">Honest, Independent Reviews.</p>
-            <p className="text-latte-200">
-              Demo records are clearly identified. Discover local cafes with transparency and confidence.
-            </p>
-          </div>
+        {/* Compact Trust Strip */}
+        <div className="py-3 border-b border-coffee-700/70 flex items-center gap-2 text-[11px] text-latte-200">
+          <ShieldCheck className="w-3.5 h-3.5 text-sage-400 flex-shrink-0" />
+          <p className="leading-snug">
+            <span className="font-semibold text-cream">Honest, Independent Reviews.</span>{' '}
+            Demo records are clearly identified.
+          </p>
         </div>
 
-        {/* Bottom Bar */}
-        <div className="flex flex-col-reverse md:flex-row items-start md:items-center justify-between gap-4 text-xs text-latte-300">
-          <p className="text-[11px] sm:text-xs text-latte-300/90">
-            © 2026 CafeKhoj Nepal. All rights reserved.
-          </p>
+        {/* Compact Bottom Bar */}
+        <div className="pt-4 flex flex-col-reverse sm:flex-row items-start sm:items-center justify-between gap-2.5 text-[11px] text-latte-300">
+          <p>© 2026 CafeKhoj Nepal. All rights reserved.</p>
 
-          <nav aria-label="Legal and support" className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <Link
-              to="/privacy"
-              className="py-1 hover:text-caramel transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel rounded"
-            >
+          <nav aria-label="Legal and support" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Link to="/privacy" className="hover:text-caramel transition-colors">
               Privacy Policy
             </Link>
             <span aria-hidden="true" className="text-coffee-500">|</span>
-            <Link
-              to="/terms"
-              className="py-1 hover:text-caramel transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel rounded"
-            >
+            <Link to="/terms" className="hover:text-caramel transition-colors">
               Terms of Service
             </Link>
             <span aria-hidden="true" className="text-coffee-500">|</span>
-            <Link
-              to="/contact"
-              className="py-1 hover:text-caramel transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel rounded"
-            >
-              Contact
+            <Link to="/contact" className="hover:text-caramel transition-colors">
+              Contact Support
             </Link>
           </nav>
         </div>

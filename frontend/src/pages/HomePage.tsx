@@ -105,7 +105,7 @@ export const HomePage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-12 sm:space-y-20 pb-16">
+    <div className="space-y-12 sm:space-y-16 pb-10">
       {/* A. Hero Section with 3D Experience */}
       <section className="relative overflow-hidden pt-4 pb-10 sm:pt-12 sm:pb-20 bg-gradient-to-b from-cream-100/70 via-cream-50 to-transparent">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

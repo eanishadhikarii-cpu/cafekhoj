@@ -18,7 +18,7 @@ export const BusinessLandingPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-16 py-12 pb-20">
+    <div className="space-y-14 py-10 pb-12">
       {/* Hero */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6">
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-cream-200 border border-latte text-xs font-semibold text-espresso">
