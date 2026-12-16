@@ -168,30 +168,32 @@ class Command(BaseCommand):
             from business.models import SubscriptionPlan
             plans_data = [
                 ("Free Explorer", "free", 0.00, "monthly", [
-                    "Basic verified business listing",
-                    "Operating hours and map coordinates",
-                    "Customer review visibility",
+                    "Verified public listing",
+                    "Basic address and map coordinates",
+                    "Operating hours display",
                     "Standard search ranking"
                 ], 1),
                 ("Featured Showcase", "featured", 500.00, "monthly", [
-                    "Promotional 'Featured Cafe' badge",
-                    "Priority placement in category pages",
-                    "Display up to 10 high-resolution photos",
-                    "Direct directions & social links boost"
+                    "Everything included in Free Explorer",
+                    "Featured showcase badge",
+                    "Priority category ranking",
+                    "Up to 10 photos",
+                    "Directions visibility boost"
                 ], 2),
                 ("Premium Business", "premium", 1000.00, "monthly", [
-                    "Full digital menu management & pricing",
-                    "Publish monthly customer promotions",
-                    "Listing view and click-through analytics",
-                    "Direct business replies to customer reviews",
-                    "Priority phone & email merchant support"
+                    "Everything included in Featured Showcase",
+                    "Digital menu and prices editor",
+                    "Official review reply privileges",
+                    "Listing views and clicks analytics",
+                    "Monthly promotional banner"
                 ], 3),
                 ("Business Plus", "business_plus", 2000.00, "monthly", [
-                    "All Premium features included",
-                    "Homepage hero sponsor rotational slot",
-                    "Comprehensive customer demographic trends",
-                    "Custom seasonal campaign badges",
-                    "Dedicated regional account manager in Jhapa"
+                    "Everything included in Premium Business",
+                    "Homepage hero rotational placement",
+                    "Advanced visitor trends",
+                    "Custom seasonal promotion badge",
+                    "Dedicated Jhapa account manager",
+                    "Priority customer support"
                 ], 4)
             ]
             for name, code, price, period, feats, order in plans_data:

@@ -372,6 +372,7 @@ export const api = {
     request<any>(`/business/promotions/${cafeId ? `?cafe_id=${cafeId}` : ''}`),
   createPromotion: (data: any) => request<any>('/business/promotions/', { method: 'POST', body: JSON.stringify(data) }),
   getSubscriptionPlans: () => request<any[]>('/subscription-plans/'),
+  getCafeSubscriptionStatus: (cafeId: number) => request<any>(`/subscriptions/status/?cafe_id=${cafeId}`),
   inquireSubscription: (data: { cafe_id: number; plan_id: number; payment_method_intent?: string; notes?: string }) =>
     request<any>('/subscriptions/inquire/', { method: 'POST', body: JSON.stringify(data) }),
 

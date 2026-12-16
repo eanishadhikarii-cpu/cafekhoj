@@ -147,8 +147,41 @@ class SubscriptionInquiryView(views.APIView):
             if not BusinessMembership.objects.filter(cafe=cafe, user=request.user).exists():
                 return Response({'error': 'You do not have management permissions for this cafe.'}, status=status.HTTP_403_FORBIDDEN)
 
-        # Create pending subscription with clear inquiry reference
         now = timezone.now()
+        is_free_plan = (plan.price <= 0 or plan.code == 'free')
+
+        if is_free_plan:
+            with transaction.atomic():
+                # Deactivate prior active subscriptions when switching to Free Explorer
+                Subscription.objects.filter(cafe=cafe, is_active=True).update(
+                    is_active=False,
+                    status='cancelled'
+                )
+                sub = Subscription.objects.create(
+                    cafe=cafe,
+                    plan=plan,
+                    status='active',
+                    started_at=now,
+                    ends_at=None,
+                    payment_reference=f"FREE-{cafe.id}-{int(now.timestamp())}",
+                    is_active=True
+                )
+
+            AuditLog.objects.create(
+                actor_user=request.user,
+                action='subscription_free_activated',
+                entity_type='Subscription',
+                entity_id=str(sub.id),
+                details={'cafe_name': cafe.name, 'plan_name': plan.name, 'price': 0.0}
+            )
+
+            return Response({
+                'subscription': SubscriptionSerializer(sub).data,
+                'message': f"Free Explorer plan is now active for '{cafe.name}'.",
+                'status': 'active'
+            }, status=status.HTTP_201_CREATED)
+
+        # Paid plans: create pending_payment record until direct settlement is verified
         ends = now + timedelta(days=30 if plan.billing_period == 'monthly' else 365)
 
         sub = Subscription.objects.create(
@@ -178,12 +211,80 @@ class SubscriptionInquiryView(views.APIView):
         return Response({
             'subscription': SubscriptionSerializer(sub).data,
             'message': (
-                f"Subscription inquiry for '{plan.name}' (NPR {plan.price}) has been initiated. "
-                "Per Nepal merchant compliance, payments are verified via direct settlement (eSewa / Khalti / Fonepay / Bank Transfer). "
-                "Our business accounts team will contact you to confirm settlement and activate premium visibility."
+                f"Activation request for '{plan.name}' (NPR {plan.price}) has been recorded with status Pending Payment Verification. "
+                "Online payment gateway checkout is not configured; our accounts team will verify your settlement "
+                "(Fonepay / eSewa / Khalti / Bank Transfer) before activating paid features."
             ),
             'status': 'pending_payment'
         }, status=status.HTTP_201_CREATED)
+
+
+class CafeSubscriptionStatusView(views.APIView):
+    """
+    Returns current active subscription and recent subscription history for a managed cafe.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        cafe_id = request.query_params.get('cafe_id')
+        if not cafe_id:
+            return Response({'error': 'cafe_id query parameter is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        cafe = get_object_or_404(Cafe, id=cafe_id)
+        if not request.user.is_platform_admin():
+            if not BusinessMembership.objects.filter(cafe=cafe, user=request.user).exists():
+                return Response({'error': 'You do not have management permissions for this cafe.'}, status=status.HTTP_403_FORBIDDEN)
+
+        subs = Subscription.objects.filter(cafe=cafe).select_related('plan').order_by('-created_at')
+        active_sub = subs.filter(is_active=True).first()
+        pending_sub = subs.filter(status='pending_payment').first()
+
+        return Response({
+            'cafe_id': cafe.id,
+            'active_subscription': SubscriptionSerializer(active_sub).data if active_sub else None,
+            'pending_subscription': SubscriptionSerializer(pending_sub).data if pending_sub else None,
+            'history': SubscriptionSerializer(subs[:10], many=True).data,
+        })
+
+
+class AdminSubscriptionVerifyView(views.APIView):
+    """
+    Admin-only endpoint to verify paid subscription settlement and handle upgrades/downgrades.
+    """
+    permission_classes = [permissions.IsAdminUser]
+
+    def post(self, request, pk):
+        sub = get_object_or_404(Subscription, pk=pk)
+        decision = request.data.get('decision')
+        if decision not in ('approve', 'reject'):
+            return Response({'error': 'Decision must be approve or reject.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        now = timezone.now()
+        with transaction.atomic():
+            if decision == 'approve':
+                Subscription.objects.filter(cafe=sub.cafe, is_active=True).exclude(pk=sub.pk).update(
+                    is_active=False,
+                    status='expired'
+                )
+                sub.status = 'active'
+                sub.is_active = True
+                sub.started_at = now
+                sub.ends_at = now + timedelta(days=30 if sub.plan.billing_period == 'monthly' else 365)
+                sub.save()
+            else:
+                sub.status = 'cancelled'
+                sub.is_active = False
+                sub.save()
+
+            AuditLog.objects.create(
+                actor_user=request.user,
+                action=f'subscription_{decision}d',
+                entity_type='Subscription',
+                entity_id=str(sub.id),
+                details={'cafe_name': sub.cafe.name, 'plan_code': sub.plan.code}
+            )
+
+        return Response(SubscriptionSerializer(sub).data)
 
 
 class AdminDashboardView(views.APIView):

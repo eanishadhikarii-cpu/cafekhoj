@@ -1,7 +1,8 @@
 from django.urls import path
 from .views import (
     BusinessClaimCreateListView, BusinessDashboardView, PromotionListCreateView,
-    SubscriptionPlanListView, SubscriptionInquiryView, AdminDashboardView,
+    SubscriptionPlanListView, SubscriptionInquiryView, CafeSubscriptionStatusView,
+    AdminSubscriptionVerifyView, AdminDashboardView,
     AdminClaimReviewView, AdminReviewModerationView, AdminReportsListView,
     AdminReportResolveView, AdminCSVImportView
 )
@@ -13,6 +14,8 @@ urlpatterns = [
     path('business/promotions/', PromotionListCreateView.as_view(), name='business-promotions'),
     path('subscription-plans/', SubscriptionPlanListView.as_view(), name='subscription-plans'),
     path('subscriptions/inquire/', SubscriptionInquiryView.as_view(), name='subscriptions-inquire'),
+    path('subscriptions/status/', CafeSubscriptionStatusView.as_view(), name='subscriptions-status'),
+    path('admin-api/subscriptions/<int:pk>/verify/', AdminSubscriptionVerifyView.as_view(), name='admin-api-subscription-verify'),
     
     # Admin Portal
     path('admin-api/dashboard/', AdminDashboardView.as_view(), name='admin-api-dashboard'),

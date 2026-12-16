@@ -1,8 +1,22 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
-import { Coffee, ShieldCheck, TrendingUp, Users, MessageSquare, PlusCircle, CheckCircle, ArrowRight } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Coffee, ShieldCheck, TrendingUp, MessageSquare, ArrowRight } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { SubscriptionPlansSection, PlanDefinition } from '../../components/business/SubscriptionPlansSection';
 
 export const BusinessLandingPage: React.FC = () => {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+
+  const handleSelectPlan = (plan: PlanDefinition) => {
+    const billingTarget = `/business/billing?plan=${encodeURIComponent(plan.code)}`;
+    if (!user) {
+      navigate(`/login?redirect=${encodeURIComponent(billingTarget)}`);
+    } else {
+      navigate(billingTarget);
+    }
+  };
+
   return (
     <div className="space-y-16 py-12 pb-20">
       {/* Hero */}
@@ -69,54 +83,10 @@ export const BusinessLandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Transparent Pricing Cards */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-        <div className="text-center space-y-2">
-          <span className="text-xs font-bold uppercase tracking-wider text-caramel">Transparent Investment</span>
-          <h2 className="font-serif text-3xl font-bold text-espresso">Plans Built for Local Cafes</h2>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-          {[
-            { name: 'Free Explorer', price: '0', period: 'Always Free', feats: ['Verified public listing', 'Basic address & map coordinates', 'Operating hours display', 'Standard search ranking'] },
-            { name: 'Featured Showcase', price: '500', period: 'per month', badge: 'Popular', feats: ['Featured showcase badge', 'Priority category ranking', 'Up to 10 photos', 'Directions boost'] },
-            { name: 'Premium Business', price: '1,000', period: 'per month', badge: 'Best Value', feats: ['Digital menu & prices editor', 'Official review reply privileges', 'Listing views & clicks analytics', 'Monthly promotional banner'] },
-            { name: 'Business Plus', price: '2,000', period: 'per month', feats: ['Homepage hero rotational slot', 'Advanced visitor trends', 'Custom seasonal promotion badge', 'Dedicated Jhapa account manager'] },
-          ].map((plan, idx) => (
-            <div key={idx} className={`bg-white rounded-3xl p-6 border flex flex-col justify-between ${plan.badge ? 'border-caramel ring-2 ring-caramel/30 shadow-warm-lg' : 'border-latte shadow-warm'}`}>
-              <div>
-                {plan.badge && (
-                  <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-caramel text-white mb-2">
-                    {plan.badge}
-                  </span>
-                )}
-                <h3 className="font-serif text-lg font-bold text-espresso">{plan.name}</h3>
-                <div className="mt-3 flex items-baseline gap-1">
-                  <span className="text-xs font-bold text-subtext">NPR</span>
-                  <span className="font-serif text-3xl font-bold text-espresso">{plan.price}</span>
-                  <span className="text-xs text-subtext">/{plan.period}</span>
-                </div>
-                <ul className="mt-6 space-y-2.5 text-xs text-subtext">
-                  {plan.feats.map((f, i) => (
-                    <li key={i} className="flex items-center gap-2">
-                      <CheckCircle className="w-3.5 h-3.5 text-sage-600 flex-shrink-0" />
-                      <span>{f}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <Link
-                to={`/business/billing`}
-                className="mt-8 w-full py-2.5 rounded-full text-xs font-bold text-center bg-espresso text-cream hover:bg-espresso-700 transition-colors shadow-warm"
-              >
-                Select {plan.name}
-              </Link>
-            </div>
-          ))}
-        </div>
+      {/* Shared Subscription Pricing & Comparison Section */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <SubscriptionPlansSection onSelectPlan={handleSelectPlan} />
       </section>
     </div>
   );
 };
-
