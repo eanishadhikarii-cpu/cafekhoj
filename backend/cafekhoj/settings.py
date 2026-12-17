@@ -232,6 +232,7 @@ def configure_database(
         # Supabase / PgBouncer Transaction Pooler optimization (port 6543)
         # Transaction pooling requires disabling server-side cursors and setting connection max age to 0
         _is_transaction_pooler = (_url.port == 6543)
+        _options.setdefault('connect_timeout', 10)
 
         return {
             'default': {
@@ -242,6 +243,7 @@ def configure_database(
                 'HOST': _url.hostname,
                 'PORT': _url.port or 5432,
                 'CONN_MAX_AGE': 0 if _is_transaction_pooler else 60,
+                'CONN_HEALTH_CHECKS': not _is_transaction_pooler,
                 'DISABLE_SERVER_SIDE_CURSORS': _is_transaction_pooler,
                 **({'OPTIONS': _options} if _options else {}),
             }

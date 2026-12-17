@@ -38,8 +38,10 @@ class DeploymentDatabaseConfigTests(TestCase):
         self.assertEqual(db['HOST'], 'db.tdjgckzsgkzeieklhwod.supabase.co')
         self.assertEqual(db['PORT'], 5432)
         self.assertEqual(db['CONN_MAX_AGE'], 60)
+        self.assertTrue(db['CONN_HEALTH_CHECKS'])
         self.assertFalse(db['DISABLE_SERVER_SIDE_CURSORS'])
         self.assertEqual(db['OPTIONS']['sslmode'], 'require')
+        self.assertEqual(db['OPTIONS']['connect_timeout'], 10)
 
     def test_supabase_session_pooler_config(self):
         """Verifies Supabase session pooler (port 5432) with project-scoped username."""
@@ -53,8 +55,10 @@ class DeploymentDatabaseConfigTests(TestCase):
         self.assertEqual(db['HOST'], 'aws-0-ap-south-1.pooler.supabase.com')
         self.assertEqual(db['PORT'], 5432)
         self.assertEqual(db['CONN_MAX_AGE'], 60)
+        self.assertTrue(db['CONN_HEALTH_CHECKS'])
         self.assertFalse(db['DISABLE_SERVER_SIDE_CURSORS'])
         self.assertEqual(db['OPTIONS']['sslmode'], 'require')
+        self.assertEqual(db['OPTIONS']['connect_timeout'], 10)
 
     def test_supabase_transaction_pooler_config(self):
         """Verifies Supabase transaction pooler (port 6543) disables cursors and sets CONN_MAX_AGE to 0."""

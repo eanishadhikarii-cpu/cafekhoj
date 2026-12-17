@@ -47,6 +47,20 @@ export class ApiError extends Error {
   }
 }
 
+const PUBLIC_READ_PREFIXES = [
+  '/cafes/',
+  '/categories/',
+  '/facilities/',
+  '/locations/',
+  '/search/',
+  '/subscription-plans/',
+  '/health/',
+];
+
+function isPublicReadRequest(requestPath: string, method: string): boolean {
+  if (method.toUpperCase() !== 'GET') return false;
+  return PUBLIC_READ_PREFIXES.some((prefix) => requestPath.startsWith(prefix));
+}
 function getDeviceName(): string {
   return navigator?.userAgent ? navigator.userAgent.substring(0, 80) : 'Web Client';
 }
@@ -54,6 +68,7 @@ function getDeviceName(): string {
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const url = `${API_BASE}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
   const requestPath = endpoint.split('?')[0];
+  const method = (options.method || 'GET').toUpperCase();
   const headers: Record<string, string> = {
     ...(options.headers as Record<string, string>),
   };
@@ -165,9 +180,34 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
       localStorage.removeItem('cafekhoj_refresh_token');
       localStorage.removeItem('cafekhoj_user');
     }
+
+    // For public GET endpoints (e.g. /cafes/, /locations/), retry anonymously so a stale token never blocks browsing
+    if (isPublicReadRequest(requestPath, method)) {
+      delete headers['Authorization'];
+      const anonRes = await fetch(url, { ...options, headers });
+      if (anonRes.ok) {
+        return anonRes.status === 204 ? ({} as T) : anonRes.json();
+      }
+      response = anonRes;
+    }
+  }
+
+  // Retry once on transient 5xx responses for idempotent GET requests
+  if (method === 'GET' && [500, 502, 503, 504].includes(response.status)) {
+    await new Promise((r) => window.setTimeout(r, 1200));
+    try {
+      const retry5xx = await fetch(url, { ...options, headers });
+      if (retry5xx.ok) {
+        return retry5xx.status === 204 ? ({} as T) : retry5xx.json();
+      }
+      response = retry5xx;
+    } catch {
+      // Fall through to standard error handling
+    }
   }
 
   if (!response.ok) {
+    console.warn(`[CafeKhoj API] ${method} ${requestPath} failed with HTTP ${response.status}`);
     const errData = await response.json().catch(() => ({}));
     let message = errData.detail || errData.error;
     if (!message) {

@@ -12,6 +12,7 @@ import { CafeMap } from '../components/map/CafeMap';
 import { StarRating } from '../components/common/StarRating';
 import { Badge } from '../components/common/Badge';
 import { api } from '../services/api';
+import { FALLBACK_CAFE_IMAGE } from '../utils/cloudinary';
 import { useLocation } from '../context/LocationContext';
 import { Cafe, Category, Review } from '../types';
 
@@ -374,102 +375,108 @@ export const HomePage: React.FC = () => {
 
       {/* I. Editorial Discovery Collections */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-end justify-between gap-4 mb-4 sm:mb-5">
-          <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-caramel">Curated Guides</span>
-            <h2 className="font-serif text-xl sm:text-2xl font-bold text-espresso mt-0.5">
-              Local Cafe Guides for Jhapa
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">
+          <div className="space-y-1">
+            <span className="text-[11px] font-bold uppercase tracking-widest text-caramel block">
+              DISCOVER SOMETHING NEW
+            </span>
+            <h2 className="font-serif text-2xl sm:text-3xl font-bold text-espresso tracking-tight">
+              Explore Cafe Guides
             </h2>
+            <p className="text-xs sm:text-sm text-subtext max-w-xl">
+              Find the perfect spot for every mood, moment and craving in Jhapa.
+            </p>
           </div>
           <Link
             to="/collections"
-            className="text-xs font-bold text-caramel hover:text-espresso inline-flex items-center gap-1 transition-colors flex-shrink-0"
+            className="text-xs font-bold text-caramel hover:text-espresso inline-flex items-center gap-1 transition-colors flex-shrink-0 self-start sm:self-end py-1"
           >
-            <span>All Guides</span>
+            <span>View All Guides</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 max-w-[1068px]">
           {[
             {
-              title: 'Best Cafes for a First Date in Birtamode',
-              desc: 'Intimate seating, soft ambient music, warm lighting, and artisanal dessert pairings.',
+              category: 'DATE NIGHT',
+              title: 'Best Cafes for a First Date',
+              desc: 'Discover cozy cafes in Birtamode for memorable conversations and relaxed moments.',
               link: '/collections/first-date-birtamode',
-              img: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=600&q=80',
+              img: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=640&q=80',
             },
             {
-              title: 'Where to Study & Code with High-Speed Wi-Fi',
-              desc: 'Dedicated laptop power sockets, quiet reading zones, and continuous coffee refills.',
+              category: 'STUDY & WORK',
+              title: 'Cafes to Study & Work',
+              desc: 'Find comfortable spots with Wi-Fi, charging facilities and a productive atmosphere.',
               link: '/collections/study-friendly-birtamode',
-              img: 'https://images.unsplash.com/photo-1521017432531-fbd92d768814?auto=format&fit=crop&w=600&q=80',
+              img: 'https://images.unsplash.com/photo-1521017432531-fbd92d768814?auto=format&fit=crop&w=640&q=80',
             },
             {
-              title: 'Top Artisanal Bakeries & Sweet Treats in Jhapa',
-              desc: 'Authentic 72-hour sourdough croissants, Basque burnt cheesecakes, and iced Spanish lattes.',
+              category: 'FOOD & DESSERTS',
+              title: 'Best Bakeries & Sweet Treats',
+              desc: 'Explore popular bakeries, delicious desserts and sweet spots across Jhapa.',
               link: '/collections/bakeries-jhapa',
-              img: 'https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=600&q=80',
+              img: 'https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=640&q=80',
             },
-          ].map((guide, idx) => (
+          ].map((guide) => (
             <Link
-              key={idx}
+              key={guide.link}
               to={guide.link}
-              className="group rounded-2xl overflow-hidden bg-white border border-latte/80 shadow-warm hover:shadow-warm-lg hover:-translate-y-0.5 transition-all duration-300 flex flex-col h-full min-w-0"
+              className="group rounded-2xl overflow-hidden bg-white border border-latte/80 shadow-xs hover:shadow-warm transition-all duration-300 flex flex-col h-full w-full lg:max-w-[340px] min-w-0"
             >
-              <div className="h-32 sm:h-36 w-full overflow-hidden bg-cream-100 flex-shrink-0">
+              <div className="relative h-36 sm:h-[135px] w-full overflow-hidden bg-cream-100 flex-shrink-0">
                 <img
                   src={guide.img}
                   alt={guide.title}
                   loading="lazy"
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  onError={(e) => {
+                    const img = e.currentTarget as HTMLImageElement;
+                    if (img.src !== FALLBACK_CAFE_IMAGE) img.src = FALLBACK_CAFE_IMAGE;
+                  }}
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
                 />
+                <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-espresso/80 text-cream backdrop-blur-xs">
+                  {guide.category}
+                </span>
               </div>
-              <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between">
+              <div className="p-4 flex-1 flex flex-col justify-between gap-2.5">
                 <div>
-                  <h3 className="font-serif text-sm sm:text-[15px] font-bold text-espresso group-hover:text-caramel transition-colors leading-snug line-clamp-2">
+                  <h3 className="font-serif text-[15px] font-bold text-espresso group-hover:text-caramel transition-colors leading-snug line-clamp-1">
                     {guide.title}
                   </h3>
                   <p className="text-xs text-subtext mt-1 leading-relaxed line-clamp-2">
                     {guide.desc}
                   </p>
                 </div>
-                <span className="text-xs font-bold text-caramel mt-3 inline-flex items-center gap-1 group-hover:gap-1.5 transition-all">
-                  <span>Explore Guide →</span>
-                </span>
+                <div className="flex items-center justify-between pt-1 text-xs font-bold text-caramel">
+                  <span>Explore Guide</span>
+                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                </div>
               </div>
             </Link>
           ))}
         </div>
       </section>
 
-      {/* J. Cafe Owner Call to Action */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="rounded-3xl bg-espresso text-cream p-6 sm:p-12 border border-latte shadow-warm-xl relative overflow-hidden">
-          <div className="relative z-10 max-w-2xl space-y-4">
-            <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-caramel">
-              For Cafe Owners & Managers
-            </span>
-            <h2 className="font-serif text-2xl sm:text-4xl font-bold text-cream tracking-tight">
-              Own a Cafe? Help More People Discover You.
+      {/* J. Compact Cafe Owner Call to Action */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-2">
+        <div className="rounded-2xl bg-cream-100/90 border border-latte px-5 py-5 sm:px-7 sm:py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+          <div className="space-y-1 max-w-2xl">
+            <h2 className="font-serif text-lg sm:text-xl font-bold text-espresso tracking-tight">
+              Own a Cafe in Jhapa?
             </h2>
-            <p className="text-xs sm:text-sm text-latte-200 leading-relaxed">
-              Claim your verified business listing on CafeKhoj. Keep your operating hours and menus up to date, post seasonal promotions, respond directly to customer reviews, and understand listing visitor analytics.
+            <p className="text-xs sm:text-sm text-subtext leading-relaxed">
+              Bring your cafe online, reach more local customers and grow your business with CafeKhoj.
             </p>
-            <div className="pt-2 flex flex-col sm:flex-row gap-3">
-              <Link
-                to="/business/claim"
-                className="min-h-[44px] px-6 py-3 rounded-full text-xs font-bold bg-caramel text-white hover:bg-caramel-600 active:scale-95 transition-all shadow-warm flex items-center justify-center text-center"
-              >
-                Claim Your Listing
-              </Link>
-              <Link
-                to="/business"
-                className="min-h-[44px] px-6 py-3 rounded-full text-xs font-bold bg-coffee-700 text-cream hover:bg-coffee-600 transition-colors border border-latte/30 flex items-center justify-center text-center"
-              >
-                Learn More About Merchant Portal
-              </Link>
-            </div>
           </div>
+          <Link
+            to="/business/claim"
+            className="min-h-[42px] px-5 py-2.5 rounded-full text-xs font-bold bg-espresso text-cream hover:bg-caramel transition-colors shadow-warm inline-flex items-center justify-center gap-1.5 whitespace-nowrap self-start sm:self-center flex-shrink-0"
+          >
+            <span>List Your Cafe</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
         </div>
       </section>
     </div>
