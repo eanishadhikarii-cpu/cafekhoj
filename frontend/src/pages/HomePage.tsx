@@ -374,14 +374,23 @@ export const HomePage: React.FC = () => {
 
       {/* I. Editorial Discovery Collections */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="mb-6">
-          <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-caramel">Curated Guides</span>
-          <h2 className="font-serif text-2xl font-bold text-espresso mt-1">
-            Local Cafe Guides for Jhapa
-          </h2>
+        <div className="flex items-end justify-between gap-4 mb-4 sm:mb-5">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-caramel">Curated Guides</span>
+            <h2 className="font-serif text-xl sm:text-2xl font-bold text-espresso mt-0.5">
+              Local Cafe Guides for Jhapa
+            </h2>
+          </div>
+          <Link
+            to="/collections"
+            className="text-xs font-bold text-caramel hover:text-espresso inline-flex items-center gap-1 transition-colors flex-shrink-0"
+          >
+            <span>All Guides</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
           {[
             {
               title: 'Best Cafes for a First Date in Birtamode',
@@ -405,27 +414,27 @@ export const HomePage: React.FC = () => {
             <Link
               key={idx}
               to={guide.link}
-              className="group rounded-2xl overflow-hidden bg-white border border-latte shadow-warm hover:shadow-warm-lg transition-all flex flex-col"
+              className="group rounded-2xl overflow-hidden bg-white border border-latte/80 shadow-warm hover:shadow-warm-lg hover:-translate-y-0.5 transition-all duration-300 flex flex-col h-full min-w-0"
             >
-              <div className="h-44 w-full overflow-hidden bg-cream-100">
+              <div className="h-32 sm:h-36 w-full overflow-hidden bg-cream-100 flex-shrink-0">
                 <img
                   src={guide.img}
                   alt={guide.title}
+                  loading="lazy"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 />
               </div>
-              <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
+              <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between">
                 <div>
-                  <h3 className="font-serif text-base font-bold text-espresso group-hover:text-caramel transition-colors">
+                  <h3 className="font-serif text-sm sm:text-[15px] font-bold text-espresso group-hover:text-caramel transition-colors leading-snug line-clamp-2">
                     {guide.title}
                   </h3>
-                  <p className="text-xs text-subtext mt-1.5 leading-relaxed">
+                  <p className="text-xs text-subtext mt-1 leading-relaxed line-clamp-2">
                     {guide.desc}
                   </p>
                 </div>
-                <span className="text-xs font-bold text-caramel mt-4 inline-flex items-center gap-1">
-                  <span>Read Guide</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                <span className="text-xs font-bold text-caramel mt-3 inline-flex items-center gap-1 group-hover:gap-1.5 transition-all">
+                  <span>Explore Guide →</span>
                 </span>
               </div>
             </Link>
