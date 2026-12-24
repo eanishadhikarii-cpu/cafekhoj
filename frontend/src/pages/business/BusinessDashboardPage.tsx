@@ -56,6 +56,10 @@ export const BusinessDashboardPage: React.FC = () => {
       navigate('/login?redirect=/business/dashboard');
       return;
     }
+    if (!isBusiness) {
+      navigate('/');
+      return;
+    }
 
     const loadDashboard = async () => {
       try {

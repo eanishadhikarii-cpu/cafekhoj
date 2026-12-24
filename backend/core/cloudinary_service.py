@@ -1,5 +1,6 @@
 import logging
 import os
+import warnings
 from io import BytesIO
 from django.conf import settings
 from PIL import Image, UnidentifiedImageError
@@ -12,8 +13,21 @@ logger = logging.getLogger(__name__)
 ALLOWED_IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp'}
 ALLOWED_IMAGE_MIME_TYPES = {'image/jpeg', 'image/png', 'image/webp'}
 ALLOWED_PILLOW_FORMATS = {'JPEG', 'PNG', 'WEBP'}
-# Cap decoded pixel count (~25 megapixels) to defend against decompression bombs
-Image.MAX_IMAGE_PIXELS = 25_000_000
+EXTENSION_TO_FORMAT = {
+    '.jpg': 'JPEG',
+    '.jpeg': 'JPEG',
+    '.png': 'PNG',
+    '.webp': 'WEBP',
+}
+MIME_TO_FORMAT = {
+    'image/jpeg': 'JPEG',
+    'image/png': 'PNG',
+    'image/webp': 'WEBP',
+}
+# Pillow's warning threshold is converted to an exception during validation below.
+# This is intentionally process-wide as a defensive default for any Pillow caller.
+MAX_IMAGE_PIXELS = 25_000_000
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
 CLOUDINARY_FOLDER_MAP = {
     'cafe_cover': 'cafekhoj/cafes/covers',
@@ -63,8 +77,12 @@ def configure_cloudinary() -> None:
 
 def validate_image_file(uploaded_file) -> bytes:
     """
-    Validates uploaded image size, extension, MIME type, and actual image payload via Pillow.
-    Returns raw bytes on success.
+    Validate upload metadata and actual image bytes before forwarding to Cloudinary.
+
+    TIFF is deliberately excluded: CafeKhoj only accepts JPEG, PNG and WEBP.
+    Pillow's ImageMath API is not used by this application. Decompression-bomb
+    warnings are promoted to errors so images above the configured pixel limit
+    are rejected rather than merely logged.
     """
     if uploaded_file is None:
         raise ImageValidationError("No image file was provided.")
@@ -88,9 +106,11 @@ def validate_image_file(uploaded_file) -> bytes:
             "Unsupported image MIME type. Allowed types: image/jpeg, image/png, image/webp."
         )
 
-    raw_bytes = uploaded_file.read()
-    if hasattr(uploaded_file, 'seek'):
-        uploaded_file.seek(0)
+    try:
+        raw_bytes = uploaded_file.read()
+    finally:
+        if hasattr(uploaded_file, 'seek'):
+            uploaded_file.seek(0)
 
     if not raw_bytes:
         raise ImageValidationError("Uploaded image file is empty.")
@@ -99,17 +119,29 @@ def validate_image_file(uploaded_file) -> bytes:
         raise ImageValidationError(f"Image file exceeds the maximum allowed size of {max_mb} MB.")
 
     try:
-        with Image.open(BytesIO(raw_bytes)) as img:
-            if (img.format or '').upper() not in ALLOWED_PILLOW_FORMATS:
-                raise ImageValidationError(
-                    "Invalid image binary format. Allowed formats: JPEG, PNG, WEBP."
-                )
-            img.verify()
-    except Image.DecompressionBombError as exc:
-        raise ImageValidationError("Image dimensions exceed safe limits.") from exc
+        # Pillow emits DecompressionBombWarning above MAX_IMAGE_PIXELS and raises
+        # DecompressionBombError at a higher threshold. Treat both as rejection.
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', Image.DecompressionBombWarning)
+            with Image.open(BytesIO(raw_bytes)) as img:
+                image_format = (img.format or '').upper()
+                if image_format not in ALLOWED_PILLOW_FORMATS:
+                    raise ImageValidationError(
+                        "Invalid image binary format. Allowed formats: JPEG, PNG, WEBP."
+                    )
+                if image_format != EXTENSION_TO_FORMAT.get(ext):
+                    raise ImageValidationError("Image content does not match its filename extension.")
+                if content_type and image_format != MIME_TO_FORMAT.get(content_type):
+                    raise ImageValidationError("Image content does not match its declared MIME type.")
+                width, height = img.size
+                if width <= 0 or height <= 0 or width * height > MAX_IMAGE_PIXELS:
+                    raise ImageValidationError("Image dimensions exceed safe limits.")
+                img.verify()
     except ImageValidationError:
         raise
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+        raise ImageValidationError("Image dimensions exceed safe limits.") from exc
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, EOFError) as exc:
         raise ImageValidationError("The uploaded file is not a valid image.") from exc
 
     return raw_bytes

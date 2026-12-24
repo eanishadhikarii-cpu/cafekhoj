@@ -2,10 +2,11 @@ from io import BytesIO
 from unittest.mock import patch
 from PIL import Image
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import override_settings
+from django.test import SimpleTestCase, override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from core.cloudinary_service import ImageValidationError, validate_image_file
 from core.models import User, Location
 from cafes.models import Cafe, CafePhoto
 from business.models import BusinessMembership
@@ -17,6 +18,63 @@ def _make_test_image_bytes(fmt='PNG', size=(20, 20)):
     img.save(buf, format=fmt)
     buf.seek(0)
     return buf.getvalue()
+
+
+class CloudinaryImageValidationUnitTests(SimpleTestCase):
+    def test_supported_image_formats_are_accepted(self):
+        formats = (
+            ('JPEG', 'image.jpg', 'image/jpeg'),
+            ('PNG', 'image.png', 'image/png'),
+            ('WEBP', 'image.webp', 'image/webp'),
+        )
+        for image_format, filename, content_type in formats:
+            with self.subTest(image_format=image_format):
+                upload = SimpleUploadedFile(
+                    filename,
+                    _make_test_image_bytes(image_format),
+                    content_type=content_type,
+                )
+                self.assertTrue(validate_image_file(upload))
+
+    def test_tiff_is_rejected_even_with_matching_extension_and_mime(self):
+        upload = SimpleUploadedFile(
+            'crafted.tiff',
+            _make_test_image_bytes('TIFF'),
+            content_type='image/tiff',
+        )
+        with self.assertRaises(ImageValidationError):
+            validate_image_file(upload)
+
+    def test_image_with_mismatched_extension_is_rejected(self):
+        upload = SimpleUploadedFile(
+            'image.png',
+            _make_test_image_bytes('JPEG'),
+            content_type='image/png',
+        )
+        # The content format is independently checked after opening the payload.
+        # PNG extension and MIME do not make JPEG bytes acceptable.
+        with self.assertRaises(ImageValidationError):
+            validate_image_file(upload)
+
+    def test_decompression_bomb_warning_is_rejected(self):
+        upload = SimpleUploadedFile(
+            'large.png',
+            _make_test_image_bytes('PNG', size=(11, 11)),
+            content_type='image/png',
+        )
+        with patch('core.cloudinary_service.Image.MAX_IMAGE_PIXELS', 100):
+            with self.assertRaises(ImageValidationError):
+                validate_image_file(upload)
+
+    @override_settings(CLOUDINARY_MAX_UPLOAD_BYTES=32)
+    def test_byte_limit_is_enforced(self):
+        upload = SimpleUploadedFile(
+            'large.png',
+            _make_test_image_bytes('PNG'),
+            content_type='image/png',
+        )
+        with self.assertRaises(ImageValidationError):
+            validate_image_file(upload)
 
 
 class CloudinaryIntegrationTests(APITestCase):
@@ -96,7 +154,7 @@ class CloudinaryIntegrationTests(APITestCase):
     @override_settings(CLOUDINARY_CLOUD_NAME='demo', CLOUDINARY_API_KEY='key', CLOUDINARY_API_SECRET='sec')
     def test_invalid_file_and_spoofed_image_rejected(self):
         self.client.force_authenticate(user=self.customer)
-        bad_ext = SimpleUploadedFile('malicious.exe', b'MZ\x90\x00', content_type='application/octet-stream')
+        bad_ext = SimpleUploadedFile('malicious.exe', b'MZ\\x90\\x00', content_type='application/octet-stream')
         res = self.client.post('/api/v1/uploads/image/', {'image': bad_ext, 'image_type': 'profile'}, format='multipart')
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
 

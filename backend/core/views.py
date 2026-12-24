@@ -9,7 +9,7 @@ from django.db.models import Count, Q
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import views, generics, status, permissions
+from rest_framework import views, generics, status, permissions, serializers
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.response import Response
@@ -571,6 +571,12 @@ class CookieTokenRefreshView(views.APIView):
         serializer = PasswordAwareTokenRefreshSerializer(data={'refresh': refresh_token})
         try:
             serializer.is_valid(raise_exception=True)
+        except serializers.ValidationError as exc:
+            detail_str = str(exc.detail).lower()
+            if 'inactive' in detail_str or 'suspended' in detail_str:
+                res = Response({'detail': 'Account is inactive or suspended.'}, status=status.HTTP_401_UNAUTHORIZED)
+                return _clear_auth_cookies(res)
+            raise
         except AuthenticationFailed as exc:
             res = Response({'detail': str(exc)}, status=status.HTTP_401_UNAUTHORIZED)
             return _clear_auth_cookies(res)

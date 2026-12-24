@@ -11,7 +11,7 @@ class _CSRFCheck(CsrfViewMiddleware):
 
 
 class PasswordVersionJWTAuthentication(JWTAuthentication):
-    """Reject access tokens issued before the account's latest password reset."""
+    """Reject stale tokens and tokens belonging to inactive/suspended accounts."""
 
     def get_user(self, validated_token):
         user = super().get_user(validated_token)

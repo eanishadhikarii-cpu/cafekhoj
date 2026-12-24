@@ -23,12 +23,12 @@ CafeKhoj is a production-oriented, full-stack cafe discovery and community revie
 
 ### Frontend
 - **Framework**: React 18 / TypeScript
-- **Tooling**: Vite 5
+- **Tooling**: Vite 8
 - **Styling**: Tailwind CSS with custom design tokens
 - **3D Graphics**: Three.js, `@react-three/fiber`, `@react-three/drei` (with responsive procedural ceramic cup, floating beans, mouse parallax, and accessible static fallback for low-spec/reduced-motion devices)
 - **Maps**: Leaflet & OpenStreetMap tiles (custom coffee pin markers, popups, coordinates)
 - **Icons**: Lucide React
-- **Routing**: React Router v6
+- **Routing**: React Router v7
 
 ### Backend
 - **Framework**: Python 3.14 / Django 6.0
@@ -252,5 +252,6 @@ Sunset Coffee Bar,Muktichowk Central,Birtamode,Jhapa,26.6340,87.9860,moderate,+9
 Developed with ❤️ for the cafe culture of Birtamode and Jhapa, Nepal.
 © 2026 CafeKhoj Nepal. All rights reserved.
 
-#   c a f e k h o j  
+#   c a f e k h o j 
+ 
  

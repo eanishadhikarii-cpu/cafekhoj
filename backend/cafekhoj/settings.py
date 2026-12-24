@@ -301,6 +301,10 @@ if REDIS_URL and not IS_TESTING:
         'default': {
             'BACKEND': 'django.core.cache.backends.redis.RedisCache',
             'LOCATION': REDIS_URL,
+            'OPTIONS': {
+                'socket_connect_timeout': 3,
+                'socket_timeout': 3,
+            },
         }
     }
 else:
@@ -569,3 +573,28 @@ OTP_EXPIRY_MINUTES = 5
 OTP_RESEND_COOLDOWN_SECONDS = 60
 OTP_MAX_ATTEMPTS = 5
 
+
+# ---------------------------------------------------------------------------
+# SHARED CACHE / RATE-LIMIT STORAGE
+# ---------------------------------------------------------------------------
+# Render Key Value (Redis) is required for rate limits to be shared across
+# multiple workers/instances. LocMemCache is only a development fallback.
+REDIS_URL = os.getenv('REDIS_URL', '').strip()
+if REDIS_URL:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+            'LOCATION': REDIS_URL,
+            'OPTIONS': {
+                'socket_connect_timeout': 5,
+                'socket_timeout': 5,
+            },
+        }
+    }
+else:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'cafekhoj-local-cache',
+        }
+    }
