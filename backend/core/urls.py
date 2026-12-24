@@ -1,6 +1,12 @@
 from django.urls import path
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework_simplejwt.views import TokenRefreshView
 from .token_serializers import PasswordAwareTokenRefreshSerializer
+class ThrottledTokenRefreshView(TokenRefreshView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'token_refresh'
+
+
 from .views import (
     RegisterView, VerifyOTPView, ResendOTPView, LoginView, MeView,
     PasswordResetRequestView, PasswordResetConfirmView,
@@ -23,7 +29,7 @@ urlpatterns = [
     path('auth/password-reset/', PasswordResetRequestView.as_view(), name='password-reset-request'),
     path('auth/password-reset/confirm/', PasswordResetConfirmView.as_view(), name='password-reset-confirm'),
     path('auth/login/', LoginView.as_view(), name='auth-login'),
-    path('auth/refresh/', TokenRefreshView.as_view(serializer_class=PasswordAwareTokenRefreshSerializer), name='token-refresh'),
+    path('auth/refresh/', ThrottledTokenRefreshView.as_view(serializer_class=PasswordAwareTokenRefreshSerializer), name='token-refresh'),
     path('auth/me/', MeView.as_view(), name='auth-me'),
 
     # Operator Device Management
