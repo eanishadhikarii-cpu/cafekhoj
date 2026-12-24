@@ -79,6 +79,7 @@ INSTALLED_APPS = [
     'corsheaders',
     'rest_framework',
     'rest_framework_simplejwt',
+    'rest_framework_simplejwt.token_blacklist',
     'django_filters',
 
     # Local apps
@@ -354,6 +355,7 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         'password_reset_request': '5/hour',
         'password_reset_confirm': '10/hour',
+        'token_refresh': '30/min',
     },
 }
 
@@ -365,7 +367,7 @@ SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(hours=2),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
     'ROTATE_REFRESH_TOKENS': True,
-    'BLACKLIST_AFTER_ROTATION': False,
+    'BLACKLIST_AFTER_ROTATION': True,
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
 
@@ -387,9 +389,8 @@ CORS_ALLOWED_ORIGINS = [
     if origin.strip()
 ]
 
-CORS_ALLOWED_ORIGIN_REGEXES = [
-    r"^https:\/\/.*\.vercel\.app$",
-]
+# Credentialed requests are restricted to exact CORS_ALLOWED_ORIGINS.
+# Add trusted Vercel preview origins explicitly rather than using a wildcard.
 
 # Explicitly enumerate all allowed headers so the list is never silently
 # truncated by a missing or overriding environment variable on Render.
@@ -529,3 +530,28 @@ OTP_EXPIRY_MINUTES = 5
 OTP_RESEND_COOLDOWN_SECONDS = 60
 OTP_MAX_ATTEMPTS = 5
 
+
+# ---------------------------------------------------------------------------
+# SHARED CACHE / RATE-LIMIT STORAGE
+# ---------------------------------------------------------------------------
+# Render Key Value (Redis) is required for rate limits to be shared across
+# multiple workers/instances. LocMemCache is only a development fallback.
+REDIS_URL = os.getenv('REDIS_URL', '').strip()
+if REDIS_URL:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+            'LOCATION': REDIS_URL,
+            'OPTIONS': {
+                'socket_connect_timeout': 5,
+                'socket_timeout': 5,
+            },
+        }
+    }
+else:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'cafekhoj-local-cache',
+        }
+    }
