@@ -16,58 +16,72 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  backend:
-    name: Backend tests and dependency audit
+  backend-security:
+    name: Backend Tests, Deploy Check & pip-audit
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout Source Code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
-          cache-dependency-path: backend/requirements.txt
-      - name: Install dependencies
+          cache: "pip"
+          cache-dependency-path: "backend/requirements.txt"
+
+      - name: Install Backend Dependencies & Security Scanners
         run: |
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
           pip install pip-audit
-      - name: Django system checks
-        working-directory: backend
-        env:
-          DEBUG: "True"
-          DJANGO_SETTINGS_MODULE: cafekhoj.settings
-        run: python manage.py check
-      - name: Backend test suite
-        working-directory: backend
-        env:
-          DEBUG: "True"
-          DJANGO_SETTINGS_MODULE: cafekhoj.settings
-        run: python manage.py test tests
-      - name: Python dependency audit
+
+      - name: Run Python Dependency Audit
         run: pip-audit -r backend/requirements.txt
 
-  frontend:
-    name: Frontend build and dependency audit
+      - name: Run Django System & Security Deploy Checks
+        working-directory: backend
+        env:
+          DEBUG: "False"
+          SECRET_KEY: "ci-ephemeral-check-key-do-not-use-in-production-0123456789abcdef0123456789abcdef"
+          DATABASE_URL: "postgres://ci:ci@localhost:5432/cafekhoj_ci"
+          ALLOWED_HOSTS: "cafekhoj-api.onrender.com"
+        run: |
+          python manage.py check --deploy --fail-level ERROR
+
+      - name: Run Full Backend & Security Test Suite
+        working-directory: backend
+        run: |
+          python manage.py test tests
+
+  frontend-security:
+    name: Frontend Audit, Typecheck & Build
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: frontend
     steps:
-      - name: Checkout
+      - name: Checkout Source Code
         uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Set up Node
+
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "20"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Install dependencies
+          cache: "npm"
+          cache-dependency-path: "frontend/package-lock.json"
+
+      - name: Install Frontend Dependencies
         run: npm ci
-      - name: Frontend dependency audit
+
+      - name: Run npm Security Audit
         run: npm audit --audit-level=high
-      - name: TypeScript and production build
-        run: npm run build
+
+      - name: TypeScript Check & Production Build
+        run: |
+          npx tsc --noEmit
+          npm run build

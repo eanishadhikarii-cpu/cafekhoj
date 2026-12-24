@@ -51,6 +51,10 @@ jobs:
             echo "::error::DATABASE_URL secret is not set in GitHub repository secrets."
             exit 1
           fi
+          if [ -z "$SECRET_KEY" ]; then
+            echo "::error::SECRET_KEY secret is not set in GitHub repository secrets."
+            exit 1
+          fi
           echo "Verifying Django system configuration..."
           python manage.py check
 

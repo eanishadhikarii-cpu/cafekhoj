@@ -1,3 +1,4 @@
+from urllib.parse import urlparse
 from rest_framework import serializers
 from .models import (
     Category, Facility, Cafe, CafeFacility, CafePhoto, OpeningHour,
@@ -66,7 +67,7 @@ class CafeListSerializer(serializers.ModelSerializer):
     class Meta:
         model = Cafe
         fields = [
-            'id', 'name', 'slug', 'tagline', 'description', 'address', 'location',
+            'id', 'cafe_code', 'name', 'slug', 'tagline', 'description', 'address', 'location',
             'latitude', 'longitude', 'phone', 'price_range', 'cover_image_url',
             'average_rating', 'review_count', 'verification_status', 'publication_status',
             'google_place_id', 'google_rating', 'google_user_ratings_total', 'google_maps_url',
@@ -89,7 +90,7 @@ class CafeDetailSerializer(serializers.ModelSerializer):
     class Meta:
         model = Cafe
         fields = [
-            'id', 'name', 'slug', 'tagline', 'description', 'address', 'location',
+            'id', 'cafe_code', 'name', 'slug', 'tagline', 'description', 'address', 'location',
             'latitude', 'longitude', 'phone', 'email', 'website',
             'social_instagram', 'social_facebook', 'price_range',
             'verification_status', 'publication_status', 'cover_image_url', 'cover_image_public_id',
@@ -130,6 +131,19 @@ class CafeWriteSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         request = self.context.get('request')
         is_admin = request and request.user and request.user.is_platform_admin()
+
+        for url_field in ('website', 'social_instagram', 'social_facebook'):
+            val = attrs.get(url_field)
+            if val:
+                parsed = urlparse(val.strip())
+                if parsed.scheme.lower() not in ('http', 'https') or not parsed.netloc:
+                    raise serializers.ValidationError({url_field: 'Must be a valid http(s) URL.'})
+
+        cover_url = attrs.get('cover_image_url')
+        if cover_url:
+            parsed_cover = urlparse(cover_url.strip())
+            if parsed_cover.scheme.lower() != 'https' or not parsed_cover.netloc:
+                raise serializers.ValidationError({'cover_image_url': 'Must be a valid HTTPS URL.'})
 
         # Non-admins cannot alter publication_status or verification_status directly
         if not is_admin:

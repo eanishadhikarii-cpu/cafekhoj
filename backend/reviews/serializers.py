@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from .models import Review, ReviewPhoto, ReviewResponse, ReviewReport, Favourite
-from core.serializers import UserSerializer
+from core.serializers import PublicUserSerializer
 
 
 class ReviewResponseSerializer(serializers.ModelSerializer):
@@ -19,7 +19,7 @@ class ReviewPhotoSerializer(serializers.ModelSerializer):
 
 
 class ReviewSerializer(serializers.ModelSerializer):
-    user = UserSerializer(read_only=True)
+    user = PublicUserSerializer(read_only=True)
     business_response = ReviewResponseSerializer(read_only=True)
     photos = ReviewPhotoSerializer(many=True, read_only=True)
     cafe_name = serializers.CharField(source='cafe.name', read_only=True)

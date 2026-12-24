@@ -88,12 +88,12 @@ def sync_cafe_google_places(cafe) -> dict:
             }
 
     except Exception as exc:
-        logger.warning(f"Google Places sync failed for cafe {cafe.id}: {exc}")
+        logger.warning("Google Places sync failed for cafe %s: %s", cafe.id, exc.__class__.__name__)
         cafe.google_sync_status = 'error'
         cafe.google_last_synced_at = timezone.now()
         cafe.save(update_fields=['google_sync_status', 'google_last_synced_at'])
         return {
             'status': 'error',
-            'message': f"Google Places API temporarily unavailable: {exc}"
+            'message': 'Google Places API is temporarily unavailable. Please try again later.'
         }
 

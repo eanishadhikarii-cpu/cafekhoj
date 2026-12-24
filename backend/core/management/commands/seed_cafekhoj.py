@@ -166,28 +166,29 @@ class Command(BaseCommand):
 
             # 5. Subscription Plans
             from business.models import SubscriptionPlan
+            from business.entitlements import DEFAULT_PLAN_PRIVILEGES
             plans_data = [
-                ("Free Explorer", "free", 0.00, "monthly", [
+                ("Free Explorer", "free", 0.00, "monthly", 0, "Essential public presence for every cafe in Jhapa.", [
                     "Verified public listing",
                     "Basic address and map coordinates",
                     "Operating hours display",
                     "Standard search ranking"
                 ], 1),
-                ("Featured Showcase", "featured", 500.00, "monthly", [
+                ("Featured Showcase", "featured", 500.00, "monthly", 30, "Stand out in category searches with rich visuals.", [
                     "Everything included in Free Explorer",
                     "Featured showcase badge",
                     "Priority category ranking",
                     "Up to 10 photos",
                     "Directions visibility boost"
                 ], 2),
-                ("Premium Business", "premium", 1000.00, "monthly", [
+                ("Premium Business", "premium", 1000.00, "monthly", 30, "Complete digital menu, analytics & customer engagement.", [
                     "Everything included in Featured Showcase",
                     "Digital menu and prices editor",
                     "Official review reply privileges",
                     "Listing views and clicks analytics",
                     "Monthly promotional banner"
                 ], 3),
-                ("Business Plus", "business_plus", 2000.00, "monthly", [
+                ("Business Plus", "business_plus", 2000.00, "monthly", 30, "Maximum homepage reach & dedicated local support.", [
                     "Everything included in Premium Business",
                     "Homepage hero rotational placement",
                     "Advanced visitor trends",
@@ -196,14 +197,17 @@ class Command(BaseCommand):
                     "Priority customer support"
                 ], 4)
             ]
-            for name, code, price, period, feats, order in plans_data:
+            for name, code, price, period, dur_days, desc, feats, order in plans_data:
                 SubscriptionPlan.objects.update_or_create(
                     code=code,
                     defaults={
                         'name': name,
+                        'description': desc,
                         'price': price,
                         'billing_period': period,
+                        'duration_days': dur_days,
                         'features': feats,
+                        'default_privileges': DEFAULT_PLAN_PRIVILEGES.get(code, {}),
                         'is_active': True,
                         'display_order': order
                     }

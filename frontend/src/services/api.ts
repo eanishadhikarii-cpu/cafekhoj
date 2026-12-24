@@ -30,10 +30,30 @@ const PUBLIC_ENDPOINTS_WITHOUT_BEARER = new Set([
 function getOrCreateDeviceId(): string {
   let devId = localStorage.getItem('cafekhoj_device_id');
   if (!devId) {
-    devId = 'dev_' + Math.random().toString(36).substring(2, 12) + '_' + Date.now();
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      devId = `dev_${crypto.randomUUID()}`;
+    } else if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      devId = `dev_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+    } else {
+      devId = `dev_${Date.now()}`;
+    }
     localStorage.setItem('cafekhoj_device_id', devId);
   }
   return devId;
+}
+
+function getCsrfToken(): string | null {
+  if (typeof document === 'undefined') return null;
+  const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+// Clear any legacy localStorage JWT tokens from prior client versions
+if (typeof window !== 'undefined') {
+  localStorage.removeItem('cafekhoj_access_token');
+  localStorage.removeItem('cafekhoj_refresh_token');
 }
 
 export class ApiError extends Error {
@@ -77,11 +97,11 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     headers['Content-Type'] = 'application/json';
   }
 
-  const token = PUBLIC_ENDPOINTS_WITHOUT_BEARER.has(requestPath)
-    ? null
-    : localStorage.getItem('cafekhoj_access_token');
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+  if (!['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method)) {
+    const csrfToken = getCsrfToken();
+    if (csrfToken && !headers['X-CSRFToken']) {
+      headers['X-CSRFToken'] = csrfToken;
+    }
   }
 
   const controller = new AbortController();
@@ -92,6 +112,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     response = await fetch(url, {
       ...options,
       headers,
+      credentials: 'include',
       signal: options.signal ?? controller.signal,
     });
   } catch (networkErr: any) {
@@ -120,71 +141,56 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     window.clearTimeout(timeoutId);
   }
 
-  if (response.status === 401 && !endpoint.includes('/auth/login') && !endpoint.includes('/auth/refresh')) {
-    // Attempt token refresh
-    const refreshToken = localStorage.getItem('cafekhoj_refresh_token');
-    if (refreshToken) {
-      let refreshedOk = false;
+  if (response.status === 401 && !endpoint.includes('/auth/login') && !endpoint.includes('/auth/refresh') && !PUBLIC_ENDPOINTS_WITHOUT_BEARER.has(requestPath)) {
+    // Attempt HttpOnly cookie token refresh
+    let refreshedOk = false;
+    try {
+      const refreshHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+      const csrf = getCsrfToken();
+      if (csrf) refreshHeaders['X-CSRFToken'] = csrf;
+      const refreshRes = await fetch(`${API_BASE}/auth/refresh/`, {
+        method: 'POST',
+        headers: refreshHeaders,
+        credentials: 'include',
+        body: JSON.stringify({}),
+      });
+      if (refreshRes.ok) {
+        refreshedOk = true;
+      }
+    } catch {
+      throw new ApiError(
+        'Unable to connect. Please check your internet connection.',
+        0,
+        { network_error: true }
+      );
+    }
+
+    if (refreshedOk) {
+      let retryRes: Response;
       try {
-        const refreshRes = await fetch(`${API_BASE}/auth/refresh/`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refresh: refreshToken }),
-        });
-        if (refreshRes.ok) {
-          const refreshed = await refreshRes.json();
-          const access = refreshed.access as string | undefined;
-          if (access) {
-            localStorage.setItem('cafekhoj_access_token', access);
-            // SimpleJWT can rotate refresh tokens. Persist the replacement so the
-            // next refresh does not keep presenting a stale token.
-            if (typeof refreshed.refresh === 'string') {
-              localStorage.setItem('cafekhoj_refresh_token', refreshed.refresh);
-            }
-            headers['Authorization'] = `Bearer ${access}`;
-            refreshedOk = true;
-          }
-        }
+        retryRes = await fetch(url, { ...options, headers, credentials: 'include' });
       } catch {
-        // Network error during refresh — preserve tokens and report connectivity issue
         throw new ApiError(
           'Unable to connect. Please check your internet connection.',
           0,
           { network_error: true }
         );
       }
-
-      if (refreshedOk) {
-        let retryRes: Response;
-        try {
-          retryRes = await fetch(url, { ...options, headers });
-        } catch {
-          throw new ApiError(
-            'Unable to connect. Please check your internet connection.',
-            0,
-            { network_error: true }
-          );
-        }
-        if (!retryRes.ok) {
-          const errData = await retryRes.json().catch(() => ({}));
-          throw new ApiError(errData.detail || errData.error || 'Request failed', retryRes.status, errData);
-        }
-        if (retryRes.status === 204) {
-          return {} as T;
-        }
-        return retryRes.json();
+      if (!retryRes.ok) {
+        const errData = await retryRes.json().catch(() => ({}));
+        throw new ApiError(errData.detail || errData.error || 'Request failed', retryRes.status, errData);
       }
-
-      // Refresh token rejected/expired — clear stored credentials
-      localStorage.removeItem('cafekhoj_access_token');
-      localStorage.removeItem('cafekhoj_refresh_token');
-      localStorage.removeItem('cafekhoj_user');
+      if (retryRes.status === 204) {
+        return {} as T;
+      }
+      return retryRes.json();
     }
 
-    // For public GET endpoints (e.g. /cafes/, /locations/), retry anonymously so a stale token never blocks browsing
+    localStorage.removeItem('cafekhoj_user');
+
+    // For public GET endpoints (e.g. /cafes/, /locations/), retry anonymously so a stale cookie never blocks browsing
     if (isPublicReadRequest(requestPath, method)) {
-      delete headers['Authorization'];
-      const anonRes = await fetch(url, { ...options, headers });
+      const anonRes = await fetch(url, { ...options, headers, credentials: 'omit' });
       if (anonRes.ok) {
         return anonRes.status === 204 ? ({} as T) : anonRes.json();
       }
@@ -196,7 +202,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   if (method === 'GET' && [500, 502, 503, 504].includes(response.status)) {
     await new Promise((r) => window.setTimeout(r, 1200));
     try {
-      const retry5xx = await fetch(url, { ...options, headers });
+      const retry5xx = await fetch(url, { ...options, headers, credentials: 'include' });
       if (retry5xx.ok) {
         return retry5xx.status === 204 ? ({} as T) : retry5xx.json();
       }
@@ -249,6 +255,7 @@ export const api = {
         device_name: getDeviceName(),
       }),
     }),
+  logout: () => request<any>('/auth/logout/', { method: 'POST' }),
   register: (data: any) => request<any>('/auth/register/', { method: 'POST', body: JSON.stringify(data) }),
   verifyOTP: (email: string, code: string) => request<any>('/auth/verify-otp/', { method: 'POST', body: JSON.stringify({ email, code }) }),
   resendOTP: (email: string) => request<any>('/auth/resend-otp/', { method: 'POST', body: JSON.stringify({ email }) }),
@@ -324,31 +331,31 @@ export const api = {
         };
 
         xhr.open('POST', `${API_BASE}/uploads/image/`);
+        xhr.withCredentials = true;
         xhr.setRequestHeader('X-Device-Id', getOrCreateDeviceId());
         xhr.setRequestHeader('X-Device-Name', navigator?.userAgent ? navigator.userAgent.substring(0, 80) : 'Web Client');
-        if (accessToken) {
-          xhr.setRequestHeader('Authorization', `Bearer ${accessToken}`);
+        const csrf = getCsrfToken();
+        if (csrf) {
+          xhr.setRequestHeader('X-CSRFToken', csrf);
         }
         xhr.send(formData);
       });
 
-    const token = localStorage.getItem('cafekhoj_access_token');
     try {
-      return await sendUpload(token);
+      return await sendUpload(null);
     } catch (err: any) {
       if (err instanceof ApiError && err.status === 401) {
-        const refreshToken = localStorage.getItem('cafekhoj_refresh_token');
-        if (refreshToken) {
-          const refreshRes = await fetch(`${API_BASE}/auth/refresh/`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ refresh: refreshToken }),
-          });
-          if (refreshRes.ok) {
-            const { access } = await refreshRes.json();
-            localStorage.setItem('cafekhoj_access_token', access);
-            return await sendUpload(access);
-          }
+        const refreshHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+        const csrf = getCsrfToken();
+        if (csrf) refreshHeaders['X-CSRFToken'] = csrf;
+        const refreshRes = await fetch(`${API_BASE}/auth/refresh/`, {
+          method: 'POST',
+          headers: refreshHeaders,
+          credentials: 'include',
+          body: JSON.stringify({}),
+        });
+        if (refreshRes.ok) {
+          return await sendUpload(null);
         }
       }
       throw err;
@@ -412,9 +419,30 @@ export const api = {
     request<any>(`/business/promotions/${cafeId ? `?cafe_id=${cafeId}` : ''}`),
   createPromotion: (data: any) => request<any>('/business/promotions/', { method: 'POST', body: JSON.stringify(data) }),
   getSubscriptionPlans: () => request<any[]>('/subscription-plans/'),
+  getCafeEntitlements: (cafeId: number) => request<any>(`/cafes/${cafeId}/entitlements/`),
   getCafeSubscriptionStatus: (cafeId: number) => request<any>(`/subscriptions/status/?cafe_id=${cafeId}`),
   inquireSubscription: (data: { cafe_id: number; plan_id: number; payment_method_intent?: string; notes?: string }) =>
     request<any>('/subscriptions/inquire/', { method: 'POST', body: JSON.stringify(data) }),
+  submitSubscriptionRequest: (data: {
+    cafe_id: number;
+    plan_id: number;
+    request_type: 'new' | 'upgrade' | 'downgrade' | 'renewal';
+    payment_method?: string;
+    payment_reference?: string;
+    reason?: string;
+    duration_days?: number;
+  }) => request<any>('/subscriptions/request/', { method: 'POST', body: JSON.stringify(data) }),
+  requestSubscriptionCancellation: (data: { cafe_id: number; reason?: string }) =>
+    request<any>('/subscriptions/cancel-request/', { method: 'POST', body: JSON.stringify(data) }),
+  getAdvancedAnalytics: (cafeId: number) => request<any>(`/business/analytics/advanced/?cafe_id=${cafeId}`),
+
+  // Centralized Notifications
+  getNotifications: (scope: 'owner' | 'admin' = 'owner') =>
+    request<{ unread_count: number; results: any[] }>(`/notifications/?scope=${scope}`),
+  markNotificationRead: (id: number) =>
+    request<any>(`/notifications/${id}/read/`, { method: 'POST' }),
+  markAllNotificationsRead: (scope: 'owner' | 'admin' = 'owner') =>
+    request<any>('/notifications/read-all/', { method: 'POST', body: JSON.stringify({ scope }) }),
 
   // Menu Items
   getMenuItems: (cafeId: number) => request<any[]>(`/menu-items/?cafe_id=${cafeId}`),
@@ -472,12 +500,13 @@ export const api = {
       body: JSON.stringify(data),
     }),
   importCafesCSV: async (formData: FormData) => {
-    const token = localStorage.getItem('cafekhoj_access_token');
+    const csrf = getCsrfToken();
     let res: Response;
     try {
       res = await fetch(`${API_BASE}/admin-api/import/`, {
         method: 'POST',
-        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        headers: { ...(csrf ? { 'X-CSRFToken': csrf } : {}) },
+        credentials: 'include',
         body: formData,
       });
     } catch {
@@ -492,6 +521,70 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ csv_text, dry_run }),
     }),
+
+  // Admin Subscription Management
+  getAdminSubscriptionOverview: (params?: { q?: string; plan?: string; status?: string; page?: number }) => {
+    const q = new URLSearchParams();
+    if (params?.q) q.append('q', params.q);
+    if (params?.plan) q.append('plan', params.plan);
+    if (params?.status) q.append('status', params.status);
+    if (params?.page) q.append('page', String(params.page));
+    const qs = q.toString();
+    return request<{ metrics: Record<string, any>; records: any[] }>(`/admin-api/subscriptions/overview/${qs ? `?${qs}` : ''}`);
+  },
+  getAdminSubscriptionPlans: () => request<any[]>('/admin-api/subscriptions/plans/'),
+  createAdminSubscriptionPlan: (data: any) =>
+    request<any>('/admin-api/subscriptions/plans/', { method: 'POST', body: JSON.stringify(data) }),
+  updateAdminSubscriptionPlan: (id: number, data: any) =>
+    request<any>(`/admin-api/subscriptions/plans/${id}/`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deleteAdminSubscriptionPlan: (id: number) =>
+    request<void>(`/admin-api/subscriptions/plans/${id}/`, { method: 'DELETE' }),
+  assignAdminSubscription: (data: {
+    cafe_id?: number;
+    cafe_code?: string;
+    plan_id: number;
+    started_at?: string;
+    duration_days?: number;
+    privilege_overrides?: Record<string, boolean | number>;
+    payment_reference?: string;
+    payment_method?: string;
+    notes?: string;
+  }) => request<any>('/admin-api/subscriptions/assign/', { method: 'POST', body: JSON.stringify(data) }),
+  performAdminSubscriptionAction: (
+    subscriptionId: number,
+    data: {
+      action: 'upgrade' | 'downgrade' | 'customize_privileges' | 'extend' | 'renew' | 'suspend' | 'reactivate' | 'cancel' | 'revoke_privileges';
+      plan_id?: number;
+      privilege_overrides?: Record<string, boolean | number>;
+      extend_days?: number;
+      duration_days?: number;
+      immediate?: boolean;
+      reason?: string;
+      notes?: string;
+    }
+  ) => request<any>(`/admin-api/subscriptions/${subscriptionId}/action/`, { method: 'POST', body: JSON.stringify(data) }),
+  getAdminSubscriptionRequests: (params?: { status?: string; request_type?: string; q?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.status) q.append('status', params.status);
+    if (params?.request_type) q.append('request_type', params.request_type);
+    if (params?.q) q.append('q', params.q);
+    const qs = q.toString();
+    return request<any[]>(`/admin-api/subscriptions/requests/${qs ? `?${qs}` : ''}`);
+  },
+  reviewAdminSubscriptionRequest: (
+    id: number,
+    data: {
+      decision: 'approve' | 'reject';
+      assign_plan_id?: number;
+      duration_days?: number;
+      privilege_overrides?: Record<string, boolean | number>;
+      payment_reference?: string;
+      admin_notes?: string;
+      rejection_reason?: string;
+    }
+  ) => request<any>(`/admin-api/subscriptions/requests/${id}/review/`, { method: 'POST', body: JSON.stringify(data) }),
+  getAdminSubscriptionHistory: (q?: string) =>
+    request<any[]>(`/admin-api/subscriptions/history/${q ? `?q=${encodeURIComponent(q)}` : ''}`),
 
   // Analytics Tracking
   trackEvent: (event_type: string, cafe_id?: number, metadata: Record<string, any> = {}) => {

@@ -1,8 +1,10 @@
 import hashlib
+import hmac
 import secrets
 import string
 from datetime import timedelta
-from django.db import models
+from django.conf import settings
+from django.db import models, transaction
 from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ValidationError
@@ -87,9 +89,11 @@ class EmailOTP(models.Model):
 
         plain_code = ''.join(secrets.choice(string.digits) for _ in range(6))
         salt = secrets.token_hex(16)
-        hasher = hashlib.sha256()
-        hasher.update((salt + plain_code).encode('utf-8'))
-        otp_hash = hasher.hexdigest()
+        otp_hash = hmac.new(
+            settings.SECRET_KEY.encode('utf-8'),
+            (salt + plain_code).encode('utf-8'),
+            hashlib.sha256,
+        ).hexdigest()
 
         cls.objects.create(
             user=user,
@@ -106,41 +110,48 @@ class EmailOTP(models.Model):
     def verify_otp(cls, email: str, plain_code: str) -> tuple[bool, str]:
         """
         Verifies the given plain OTP against the latest active challenge.
-        Enforces 5-minute expiry and a maximum of 5 attempts.
+        Enforces 5-minute expiry and a maximum of 5 attempts atomically.
         """
         now = timezone.now()
-        challenge = cls.objects.filter(
-            email__iexact=email.lower().strip(),
-            is_used=False
-        ).order_by('-created_at').first()
+        with transaction.atomic():
+            challenge = cls.objects.select_for_update().filter(
+                email__iexact=email.lower().strip(),
+                is_used=False
+            ).order_by('-created_at').first()
 
-        if not challenge:
-            return False, "No active verification challenge found. Please request a new code."
+            if not challenge:
+                return False, "No active verification challenge found. Please request a new code."
 
-        if challenge.expires_at < now:
-            challenge.is_used = True
-            challenge.save(update_fields=['is_used'])
-            return False, "The verification code has expired. Please request a new code."
+            if challenge.expires_at < now:
+                challenge.is_used = True
+                challenge.save(update_fields=['is_used'])
+                return False, "The verification code has expired. Please request a new code."
 
-        if challenge.attempts >= challenge.max_attempts:
-            challenge.is_used = True
-            challenge.save(update_fields=['is_used'])
-            return False, "Maximum verification attempts exceeded. Please request a new code."
+            if challenge.attempts >= challenge.max_attempts:
+                challenge.is_used = True
+                challenge.save(update_fields=['is_used'])
+                return False, "Maximum verification attempts exceeded. Please request a new code."
 
-        challenge.attempts += 1
+            challenge.attempts += 1
 
-        hasher = hashlib.sha256()
-        hasher.update((challenge.salt + plain_code.strip()).encode('utf-8'))
-        computed_hash = hasher.hexdigest()
+            computed_hash = hmac.new(
+                settings.SECRET_KEY.encode('utf-8'),
+                (challenge.salt + plain_code.strip()).encode('utf-8'),
+                hashlib.sha256,
+            ).hexdigest()
 
-        if secrets.compare_digest(computed_hash, challenge.otp_hash):
-            challenge.is_used = True
-            challenge.save(update_fields=['is_used', 'attempts'])
-            return True, "Email successfully verified."
-        else:
-            challenge.save(update_fields=['attempts'])
-            remaining = challenge.max_attempts - challenge.attempts
-            return False, f"Incorrect verification code. {remaining} attempt(s) remaining."
+            if secrets.compare_digest(computed_hash, challenge.otp_hash):
+                challenge.is_used = True
+                challenge.save(update_fields=['is_used', 'attempts'])
+                return True, "Email successfully verified."
+            else:
+                if challenge.attempts >= challenge.max_attempts:
+                    challenge.is_used = True
+                    challenge.save(update_fields=['attempts', 'is_used'])
+                    return False, "Maximum verification attempts exceeded. Please request a new code."
+                challenge.save(update_fields=['attempts'])
+                remaining = challenge.max_attempts - challenge.attempts
+                return False, f"Incorrect verification code. {remaining} attempt(s) remaining."
 
 
 class PasswordResetChallenge(models.Model):

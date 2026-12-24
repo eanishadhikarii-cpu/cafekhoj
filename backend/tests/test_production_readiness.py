@@ -1,4 +1,5 @@
 from unittest.mock import patch
+from django.core.cache import cache
 from django.test import override_settings
 from rest_framework.test import APITestCase
 from rest_framework import status
@@ -8,6 +9,7 @@ from cafes.models import Cafe
 
 class ProductionReadinessRegressionTests(APITestCase):
     def setUp(self):
+        cache.clear()
         self.location = Location.objects.create(
             country='Nepal',
             province='Koshi',

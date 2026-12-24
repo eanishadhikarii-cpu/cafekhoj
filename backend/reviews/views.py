@@ -2,6 +2,7 @@ from rest_framework import generics, views, status, permissions
 from rest_framework.response import Response
 from django.shortcuts import get_object_or_404
 from django.db.models import F
+from core.throttling import CafeKhojScopedRateThrottle, _safe_cache_get, _safe_cache_set
 from .models import Review, ReviewResponse, ReviewReport, Favourite
 from .serializers import ReviewSerializer, ReviewResponseSerializer, ReviewReportSerializer, FavouriteSerializer
 from cafes.models import Cafe
@@ -10,6 +11,12 @@ from business.models import BusinessMembership
 
 class CafeReviewListCreateView(generics.ListCreateAPIView):
     serializer_class = ReviewSerializer
+    throttle_scope = 'review_create'
+
+    def get_throttles(self):
+        if self.request.method == 'POST':
+            return [CafeKhojScopedRateThrottle()]
+        return []
 
     def get_permissions(self):
         if self.request.method == 'POST':
@@ -68,18 +75,29 @@ class ReviewDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 class ReviewHelpfulView(views.APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [CafeKhojScopedRateThrottle]
+    throttle_scope = 'helpful'
 
     def post(self, request, pk):
         review = get_object_or_404(Review, pk=pk)
+        dedupe_key = f'cafekhoj:helpful:{review.id}:{request.user.id}'
+        if _safe_cache_get(dedupe_key):
+            return Response(
+                {'helpful_count': review.helpful_count, 'already_marked': True},
+                status=status.HTTP_200_OK,
+            )
         review.helpful_count = F('helpful_count') + 1
         review.save(update_fields=['helpful_count'])
         review.refresh_from_db()
-        return Response({'helpful_count': review.helpful_count})
+        _safe_cache_set(dedupe_key, True, timeout=86400)
+        return Response({'helpful_count': review.helpful_count, 'already_marked': False})
 
 
 class ReviewReportView(generics.CreateAPIView):
     serializer_class = ReviewReportSerializer
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [CafeKhojScopedRateThrottle]
+    throttle_scope = 'review_create'
 
     def perform_create(self, serializer):
         review = get_object_or_404(Review, pk=self.kwargs.get('pk'))
@@ -100,6 +118,17 @@ class ReviewRespondView(views.APIView):
                 {'error': 'Only the verified cafe owner or admin can respond to this review.'},
                 status=status.HTTP_403_FORBIDDEN
             )
+
+        if not user.is_platform_admin():
+            from business.models import Subscription
+            if Subscription.objects.filter(cafe=review.cafe).exists():
+                from business.entitlements import get_cafe_entitlements
+                ent = get_cafe_entitlements(review.cafe.id)
+                if not ent['privileges'].get('review_reply'):
+                    return Response(
+                        {'error': 'Official review replies require the review reply privilege.'},
+                        status=status.HTTP_403_FORBIDDEN
+                    )
 
         response_text = request.data.get('response_text', '').strip()
         if not response_text:
