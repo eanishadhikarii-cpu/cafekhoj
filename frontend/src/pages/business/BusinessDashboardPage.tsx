@@ -3,14 +3,16 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   Eye, Navigation, Phone, Star, MessageSquare, Plus,
   CreditCard, Sparkles, CheckCircle2, ChevronRight, Edit3, Trash2,
-  Loader2, Smartphone, Shield, AlertCircle, Clock, CheckCircle, Coffee
+  Loader2, Smartphone, Shield, AlertCircle, Clock, CheckCircle, Coffee,
+  Crown, Calendar, RefreshCw, XCircle, TrendingUp, Hash
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { NotificationBell } from '../../components/common/NotificationBell';
 import { useAuth } from '../../context/AuthContext';
 import { StarRating } from '../../components/common/StarRating';
 import { ImageUploadField } from '../../components/common/ImageUploadField';
 import { getOptimizedImageUrl } from '../../utils/cloudinary';
-import { Cafe, Review, MenuItem, DeviceSession, BusinessClaim, CafePhoto } from '../../types';
+import { Cafe, Review, MenuItem, DeviceSession, BusinessClaim, CafePhoto, CafeEntitlements, SubscriptionRecord, SubscriptionRequestRecord } from '../../types';
 
 export const BusinessDashboardPage: React.FC = () => {
   const { user, isBusiness } = useAuth();
@@ -23,7 +25,13 @@ export const BusinessDashboardPage: React.FC = () => {
   const [devices, setDevices] = useState<DeviceSession[]>([]);
   const [claims, setClaims] = useState<BusinessClaim[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'analytics' | 'menu' | 'photos' | 'reviews' | 'promotions' | 'devices' | 'claims'>('analytics');
+  const [activeTab, setActiveTab] = useState<'analytics' | 'menu' | 'photos' | 'reviews' | 'promotions' | 'devices' | 'claims' | 'subscription'>('analytics');
+
+  // Subscription state
+  const [subStatus, setSubStatus] = useState<any>(null);
+  const [subLoading, setSubLoading] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [isCancelling, setIsCancelling] = useState(false);
 
   // New menu item modal
   const [showAddItem, setShowAddItem] = useState(false);
@@ -71,6 +79,8 @@ export const BusinessDashboardPage: React.FC = () => {
           ]);
           setMenuItems(items);
           setCafePhotos(Array.isArray(photos) ? photos : []);
+          // Load subscription status for first cafe
+          api.getCafeSubscriptionStatus(firstCafe.id).then(setSubStatus).catch(() => {});
         }
       } catch (err) {
         console.error('Error fetching dashboard:', err);
@@ -91,8 +101,37 @@ export const BusinessDashboardPage: React.FC = () => {
       ]);
       setMenuItems(items);
       setCafePhotos(Array.isArray(photos) ? photos : []);
+      api.getCafeSubscriptionStatus(cafe.id).then(setSubStatus).catch(() => {});
     } catch (err) {
       console.error(err);
+    }
+  };
+
+  const loadSubStatus = async () => {
+    if (!selectedCafe) return;
+    setSubLoading(true);
+    try {
+      const s = await api.getCafeSubscriptionStatus(selectedCafe.id);
+      setSubStatus(s);
+    } catch { /* silent */ } finally {
+      setSubLoading(false);
+    }
+  };
+
+  const handleCancelSubscription = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCafe) return;
+    if (!window.confirm('Schedule cancellation at end of current billing period?')) return;
+    try {
+      setIsCancelling(true);
+      await api.requestSubscriptionCancellation({ cafe_id: selectedCafe.id, reason: cancelReason.trim() });
+      setCancelReason('');
+      await loadSubStatus();
+      alert('Cancellation scheduled. Your privileges remain active until expiry.');
+    } catch (err: any) {
+      alert(err.message || 'Failed to schedule cancellation.');
+    } finally {
+      setIsCancelling(false);
     }
   };
 
@@ -210,6 +249,7 @@ export const BusinessDashboardPage: React.FC = () => {
 
         {/* Cafe Switcher & Action */}
         <div className="flex items-center gap-3">
+          <NotificationBell scope="owner" onNavigate={(url) => url && navigate(url)} />
           {managedCafes.length > 1 && (
             <div className="flex items-center gap-2">
               <span className="text-xs text-subtext font-medium">Select Cafe:</span>
@@ -289,6 +329,7 @@ export const BusinessDashboardPage: React.FC = () => {
           { id: 'promotions', label: 'Promotions & Deals' },
           { id: 'devices', label: `Authorized Devices (${devices.filter(d => d.is_active).length})` },
           { id: 'claims', label: `My Submissions (${claims.length})` },
+          { id: 'subscription', label: 'My Subscription' },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -656,6 +697,210 @@ export const BusinessDashboardPage: React.FC = () => {
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Tab: My Subscription */}
+      {activeTab === 'subscription' && (
+        <div className="space-y-6">
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <div>
+              <h3 className="font-serif text-xl font-bold text-espresso">My Subscription</h3>
+              <p className="text-xs text-subtext">Manage your cafe's subscription plan and privileges.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={loadSubStatus}
+                disabled={subLoading}
+                className="p-2 rounded-xl border border-latte text-subtext hover:text-espresso hover:bg-cream-100"
+                title="Refresh"
+              >
+                <RefreshCw className={`w-4 h-4 ${subLoading ? 'animate-spin' : ''}`} />
+              </button>
+              <Link
+                to="/business/billing"
+                className="px-4 py-2 rounded-full text-xs font-bold bg-caramel text-white hover:bg-caramel-600 shadow-warm flex items-center gap-1.5"
+              >
+                <Crown className="w-3.5 h-3.5" />
+                <span>Upgrade Plan</span>
+              </Link>
+            </div>
+          </div>
+
+          {!selectedCafe ? (
+            <div className="p-8 bg-white rounded-3xl border border-latte text-center text-xs text-subtext">
+              Select a cafe to view subscription details.
+            </div>
+          ) : subLoading ? (
+            <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-caramel" /></div>
+          ) : (
+            <>
+              {/* Cafe ID + Current Plan Card */}
+              <div className="bg-white rounded-3xl p-6 border border-latte shadow-warm space-y-4">
+                <div className="flex items-center justify-between flex-wrap gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <Hash className="w-4 h-4 text-caramel" />
+                      <span className="font-mono text-sm font-bold text-espresso">
+                        {subStatus?.cafe_code || selectedCafe.cafe_code || 'Generating...'}
+                      </span>
+                      <span className="text-[10px] text-subtext uppercase font-bold">Unique Cafe ID</span>
+                    </div>
+                    <p className="text-xs text-subtext">{selectedCafe.name}</p>
+                  </div>
+                  <div className={`px-3 py-1.5 rounded-full text-xs font-bold uppercase ${
+                    subStatus?.entitlements?.is_active
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : subStatus?.entitlements?.status === 'expired'
+                      ? 'bg-rose-100 text-rose-800'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}>
+                    {subStatus?.entitlements?.plan_name || 'Free Explorer'}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-3 border-t border-latte/40">
+                  <div className="text-xs">
+                    <span className="font-bold text-subtext uppercase block">Status</span>
+                    <span className="font-semibold text-espresso capitalize mt-0.5 block">
+                      {subStatus?.entitlements?.status || 'Free'}
+                    </span>
+                  </div>
+                  <div className="text-xs">
+                    <span className="font-bold text-subtext uppercase block">Started</span>
+                    <span className="font-semibold text-espresso mt-0.5 block">
+                      {subStatus?.entitlements?.started_at
+                        ? new Date(subStatus.entitlements.started_at).toLocaleDateString()
+                        : '—'}
+                    </span>
+                  </div>
+                  <div className="text-xs">
+                    <span className="font-bold text-subtext uppercase block">Expires</span>
+                    <span className="font-semibold text-espresso mt-0.5 block">
+                      {subStatus?.entitlements?.ends_at
+                        ? new Date(subStatus.entitlements.ends_at).toLocaleDateString()
+                        : 'Never (Always Free)'}
+                    </span>
+                  </div>
+                  <div className="text-xs">
+                    <span className="font-bold text-subtext uppercase block">Days Left</span>
+                    <span className={`font-bold mt-0.5 block ${
+                      (subStatus?.entitlements?.remaining_days ?? 999) <= 3
+                        ? 'text-rose-600'
+                        : (subStatus?.entitlements?.remaining_days ?? 999) <= 7
+                        ? 'text-amber-600'
+                        : 'text-espresso'
+                    }`}>
+                      {subStatus?.entitlements?.ends_at
+                        ? `${subStatus.entitlements.remaining_days ?? 0} days`
+                        : '∞'}
+                    </span>
+                  </div>
+                </div>
+
+                {subStatus?.entitlements?.cancel_at_period_end && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 flex-shrink-0 text-amber-600" />
+                    <span>Cancellation scheduled. Privileges remain active until expiry.</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Active Privileges */}
+              {subStatus?.entitlements?.privileges && (
+                <div className="bg-white rounded-3xl p-6 border border-latte shadow-warm space-y-4">
+                  <h4 className="font-serif text-base font-bold text-espresso">Active Privileges</h4>
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                    {Object.entries(subStatus.entitlements.privileges as Record<string, boolean | number>).map(([key, val]) => (
+                      <div key={key} className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs ${
+                        val === true || (typeof val === 'number' && val > 3)
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                          : 'border-latte bg-cream-50 text-subtext'
+                      }`}>
+                        {val === true ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+                        ) : val === false ? (
+                          <XCircle className="w-3.5 h-3.5 text-subtext flex-shrink-0" />
+                        ) : (
+                          <span className="w-3.5 h-3.5 flex-shrink-0 text-center font-bold text-caramel">{val}</span>
+                        )}
+                        <span className="capitalize">{key.replace(/_/g, ' ')}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Pending Request */}
+              {subStatus?.pending_request && (
+                <div className="bg-white rounded-3xl p-5 border border-amber-200 shadow-warm space-y-2">
+                  <div className="flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-amber-600" />
+                    <span className="text-sm font-bold text-espresso">Pending Request</span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 uppercase">
+                      {subStatus.pending_request.status}
+                    </span>
+                  </div>
+                  <div className="text-xs text-subtext space-y-0.5">
+                    <p>Plan: <strong className="text-espresso">{subStatus.pending_request.plan_name}</strong></p>
+                    <p>Type: <strong className="text-espresso capitalize">{subStatus.pending_request.request_type}</strong></p>
+                    <p>Ref: <code className="font-mono text-[11px]">{subStatus.pending_request.request_reference}</code></p>
+                    <p>Submitted: {new Date(subStatus.pending_request.created_at).toLocaleDateString()}</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Cancellation Form */}
+              {subStatus?.active_subscription && subStatus.active_subscription.plan?.code !== 'free' && !subStatus.active_subscription.cancel_at_period_end && (
+                <div className="bg-white rounded-3xl p-5 border border-latte shadow-warm space-y-3">
+                  <h4 className="font-serif text-base font-bold text-espresso">Schedule Cancellation</h4>
+                  <p className="text-xs text-subtext">Your privileges remain active until the end of the current billing period.</p>
+                  <form onSubmit={handleCancelSubscription} className="flex gap-2">
+                    <input
+                      type="text"
+                      value={cancelReason}
+                      onChange={(e) => setCancelReason(e.target.value)}
+                      placeholder="Reason (optional)"
+                      className="flex-1 text-xs p-2.5 rounded-xl border border-latte bg-cream-50 text-espresso"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isCancelling}
+                      className="px-4 py-2 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 flex items-center gap-1.5"
+                    >
+                      {isCancelling && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>Cancel at Period End</span>
+                    </button>
+                  </form>
+                </div>
+              )}
+
+              {/* Subscription History */}
+              {subStatus?.subscription_history?.length > 0 && (
+                <div className="bg-white rounded-3xl p-5 border border-latte shadow-warm space-y-3">
+                  <h4 className="font-serif text-base font-bold text-espresso">Subscription History</h4>
+                  <div className="divide-y divide-latte/50">
+                    {subStatus.subscription_history.slice(0, 10).map((h: any) => (
+                      <div key={h.id} className="py-2.5 flex items-center justify-between text-xs">
+                        <div className="space-y-0.5">
+                          <span className="font-bold text-espresso capitalize">{h.action.replace(/_/g, ' ')}</span>
+                          {(h.from_plan_code || h.to_plan_code) && (
+                            <p className="text-subtext">
+                              {h.from_plan_code && <span>{h.from_plan_code}</span>}
+                              {h.from_plan_code && h.to_plan_code && <span> → </span>}
+                              {h.to_plan_code && <span className="font-semibold text-caramel">{h.to_plan_code}</span>}
+                            </p>
+                          )}
+                        </div>
+                        <span className="text-subtext">{new Date(h.created_at).toLocaleDateString()}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
 

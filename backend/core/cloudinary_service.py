@@ -11,6 +11,9 @@ logger = logging.getLogger(__name__)
 
 ALLOWED_IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp'}
 ALLOWED_IMAGE_MIME_TYPES = {'image/jpeg', 'image/png', 'image/webp'}
+ALLOWED_PILLOW_FORMATS = {'JPEG', 'PNG', 'WEBP'}
+# Cap decoded pixel count (~25 megapixels) to defend against decompression bombs
+Image.MAX_IMAGE_PIXELS = 25_000_000
 
 CLOUDINARY_FOLDER_MAP = {
     'cafe_cover': 'cafekhoj/cafes/covers',
@@ -97,7 +100,15 @@ def validate_image_file(uploaded_file) -> bytes:
 
     try:
         with Image.open(BytesIO(raw_bytes)) as img:
+            if (img.format or '').upper() not in ALLOWED_PILLOW_FORMATS:
+                raise ImageValidationError(
+                    "Invalid image binary format. Allowed formats: JPEG, PNG, WEBP."
+                )
             img.verify()
+    except Image.DecompressionBombError as exc:
+        raise ImageValidationError("Image dimensions exceed safe limits.") from exc
+    except ImageValidationError:
+        raise
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         raise ImageValidationError("The uploaded file is not a valid image.") from exc
 

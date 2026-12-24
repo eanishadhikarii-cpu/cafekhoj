@@ -8,8 +8,8 @@ import dotenv
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Load environment variables from .env if present (local development)
-dotenv.load_dotenv(BASE_DIR / '.env', override=True)
+# Load environment variables from .env if present (local development) without overriding platform env vars
+dotenv.load_dotenv(BASE_DIR / '.env', override=False)
 
 IS_TESTING = 'test' in sys.argv or any('pytest' in arg for arg in sys.argv)
 IS_COLLECTSTATIC = 'collectstatic' in sys.argv
@@ -79,6 +79,7 @@ INSTALLED_APPS = [
     'corsheaders',
     'rest_framework',
     'rest_framework_simplejwt',
+    'rest_framework_simplejwt.token_blacklist',
     'django_filters',
 
     # Local apps
@@ -110,6 +111,7 @@ MIDDLEWARE.extend([
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'core.middleware.SecurityHeadersMiddleware',
 ])
 
 ROOT_URLCONF = 'cafekhoj.urls'
@@ -291,6 +293,25 @@ DATABASES = configure_database(
 AUTH_USER_MODEL = 'core.User'
 
 # ---------------------------------------------------------------------------
+# CACHE (Shared Redis in production when REDIS_URL is set, LocMemCache in dev/test)
+# ---------------------------------------------------------------------------
+REDIS_URL = os.getenv('REDIS_URL', '').strip()
+if REDIS_URL and not IS_TESTING:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+            'LOCATION': REDIS_URL,
+        }
+    }
+else:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'cafekhoj-local-cache',
+        }
+    }
+
+# ---------------------------------------------------------------------------
 # PASSWORD VALIDATION
 # ---------------------------------------------------------------------------
 
@@ -336,7 +357,7 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
-        'core.authentication.PasswordVersionJWTAuthentication',
+        'core.authentication.CookieJWTAuthentication',
         'rest_framework.authentication.SessionAuthentication',
     ),
     'DEFAULT_PERMISSION_CLASSES': (
@@ -352,22 +373,38 @@ REST_FRAMEWORK = {
     'NON_FIELD_ERRORS_KEY': 'error',
     'EXCEPTION_HANDLER': 'core.exceptions.cafekhoj_exception_handler',
     'DEFAULT_THROTTLE_RATES': {
-        'password_reset_request': '5/hour',
-        'password_reset_confirm': '10/hour',
+        'login': '5/min',
+        'register': '5/hour',
+        'otp_verify': '5/5m',
+        'otp_resend': '3/15m',
+        'password_reset_request': '3/15m',
+        'password_reset_confirm': '5/15m',
+        'analytics': '60/min',
+        'upload': '20/min',
+        'review_create': '10/hour',
+        'search': '60/min',
+        'helpful': '30/min',
+        'token_refresh': '30/min',
     },
 }
 
 # ---------------------------------------------------------------------------
-# SIMPLE JWT
+# SIMPLE JWT & HTTPONLY COOKIE AUTHENTICATION
 # ---------------------------------------------------------------------------
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(hours=2),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
     'ROTATE_REFRESH_TOKENS': True,
-    'BLACKLIST_AFTER_ROTATION': False,
+    'BLACKLIST_AFTER_ROTATION': True,
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
+
+JWT_ACCESS_COOKIE_NAME = 'cafekhoj_access'
+JWT_REFRESH_COOKIE_NAME = 'cafekhoj_refresh'
+JWT_COOKIE_SECURE = os.getenv('JWT_COOKIE_SECURE', 'True' if (not DEBUG and not IS_TESTING) else 'False').lower() in ('true', '1', 't')
+# Cross-origin Vercel -> Render requires SameSite=None over HTTPS; local Vite proxy is same-origin (Lax).
+JWT_COOKIE_SAMESITE = os.getenv('JWT_COOKIE_SAMESITE', 'None' if (not DEBUG and not IS_TESTING) else 'Lax')
 
 # ---------------------------------------------------------------------------
 # CORS
@@ -387,9 +424,8 @@ CORS_ALLOWED_ORIGINS = [
     if origin.strip()
 ]
 
-CORS_ALLOWED_ORIGIN_REGEXES = [
-    r"^https:\/\/.*\.vercel\.app$",
-]
+# Do NOT use wildcard origin regexes (e.g. *.vercel.app) with CORS_ALLOW_CREDENTIALS=True.
+# Add any explicit preview origin to CORS_ALLOWED_ORIGINS in Render environment variables.
 
 # Explicitly enumerate all allowed headers so the list is never silently
 # truncated by a missing or overriding environment variable on Render.
@@ -435,12 +471,16 @@ _DEFAULT_PROD_SECURE = 'True' if (not DEBUG and not IS_TESTING) else 'False'
 
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = os.getenv('SECURE_REFERRER_POLICY', 'strict-origin-when-cross-origin')
 X_FRAME_OPTIONS = 'DENY'
-SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'False').lower() in ('true', '1', 't')
+SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', _DEFAULT_PROD_SECURE).lower() in ('true', '1', 't')
 SESSION_COOKIE_SECURE = os.getenv('SESSION_COOKIE_SECURE', _DEFAULT_PROD_SECURE).lower() in ('true', '1', 't')
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = 'Lax'
 CSRF_COOKIE_SECURE = os.getenv('CSRF_COOKIE_SECURE', _DEFAULT_PROD_SECURE).lower() in ('true', '1', 't')
-SECURE_HSTS_SECONDS = int(os.getenv('SECURE_HSTS_SECONDS', '0'))
-SECURE_HSTS_INCLUDE_SUBDOMAINS = os.getenv('SECURE_HSTS_INCLUDE_SUBDOMAINS', 'False').lower() in ('true', '1', 't')
+CSRF_COOKIE_SAMESITE = os.getenv('CSRF_COOKIE_SAMESITE', 'None' if (not DEBUG and not IS_TESTING) else 'Lax')
+SECURE_HSTS_SECONDS = int(os.getenv('SECURE_HSTS_SECONDS', '31536000' if (not DEBUG and not IS_TESTING) else '0'))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = os.getenv('SECURE_HSTS_INCLUDE_SUBDOMAINS', _DEFAULT_PROD_SECURE).lower() in ('true', '1', 't')
 SECURE_HSTS_PRELOAD = os.getenv('SECURE_HSTS_PRELOAD', 'False').lower() in ('true', '1', 't')
 
 # ---------------------------------------------------------------------------

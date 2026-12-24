@@ -27,35 +27,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return null;
     }
   });
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('cafekhoj_access_token'));
+  const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   useEffect(() => {
+    localStorage.removeItem('cafekhoj_access_token');
+    localStorage.removeItem('cafekhoj_refresh_token');
     const fetchMe = async () => {
-      if (token) {
-        try {
-          const freshUser = await api.getMe();
-          setUser(freshUser);
-          localStorage.setItem('cafekhoj_user', JSON.stringify(freshUser));
-        } catch (err: any) {
-          // Only clear session on explicit auth rejection, not transient network/5xx outages
-          if (err?.status === 401 || err?.status === 403) {
-            logout();
-          }
+      try {
+        const freshUser = await api.getMe();
+        setUser(freshUser);
+        localStorage.setItem('cafekhoj_user', JSON.stringify(freshUser));
+      } catch (err: any) {
+        if (err?.status === 401 || err?.status === 403) {
+          setUser(null);
+          localStorage.removeItem('cafekhoj_user');
         }
+      } finally {
+        setIsLoading(false);
       }
-      setIsLoading(false);
     };
     fetchMe();
-  }, [token]);
+  }, []);
 
   const login = async (username: string, password: string) => {
     const res = await api.login({ username, password });
-    if (res.access) {
-      localStorage.setItem('cafekhoj_access_token', res.access);
-      localStorage.setItem('cafekhoj_refresh_token', res.refresh);
+    if (res.user) {
       localStorage.setItem('cafekhoj_user', JSON.stringify(res.user));
-      setToken(res.access);
+      setToken('cookie-session');
       setUser(res.user);
     }
     return res;
@@ -63,17 +62,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const register = async (data: any) => {
     const res = await api.register(data);
-    if (res.access) {
-      localStorage.setItem('cafekhoj_access_token', res.access);
-      localStorage.setItem('cafekhoj_refresh_token', res.refresh);
+    if (res.user && res.access) {
       localStorage.setItem('cafekhoj_user', JSON.stringify(res.user));
-      setToken(res.access);
+      setToken('cookie-session');
       setUser(res.user);
     }
     return res;
   };
 
   const logout = () => {
+    api.logout().catch(() => {});
     localStorage.removeItem('cafekhoj_access_token');
     localStorage.removeItem('cafekhoj_refresh_token');
     localStorage.removeItem('cafekhoj_user');

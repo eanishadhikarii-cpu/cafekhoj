@@ -445,7 +445,7 @@ export const RegisterPage: React.FC = () => {
               className="mt-1 w-4 h-4 rounded border-latte text-caramel focus:ring-caramel accent-caramel"
             />
             <label htmlFor="terms" className="text-[11px] text-subtext leading-tight cursor-pointer">
-              I agree to the <Link to="/terms" className="text-caramel font-bold hover:underline" target="_blank">Terms of Service</Link> and <Link to="/privacy" className="text-caramel font-bold hover:underline" target="_blank">Privacy Notice</Link>.
+              I agree to the <Link to="/terms" className="text-caramel font-bold hover:underline" target="_blank" rel="noopener noreferrer">Terms of Service</Link> and <Link to="/privacy" className="text-caramel font-bold hover:underline" target="_blank" rel="noopener noreferrer">Privacy Notice</Link>.
             </label>
           </div>
 

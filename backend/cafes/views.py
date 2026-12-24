@@ -1,10 +1,12 @@
 import math
+from urllib.parse import urlparse
 from rest_framework import generics, views, status, permissions
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from django.db.models import Q, Count, Exists, OuterRef, Case, When, Value, FloatField
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from core.throttling import CafeKhojScopedRateThrottle
 
 from .models import (
     Category, Facility, Cafe, CafePhoto, OpeningHour,
@@ -211,6 +213,11 @@ class CafeNearbyView(views.APIView):
         except ValueError:
             return Response({'error': 'Invalid lat/lng parameters.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        if not (math.isfinite(lat) and math.isfinite(lng) and math.isfinite(radius)):
+            return Response({'error': 'Invalid numeric coordinates or radius.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0) or radius <= 0 or radius > 100.0:
+            return Response({'error': 'Coordinates or radius out of allowed bounds (0 < radius <= 100 km).'}, status=status.HTTP_400_BAD_REQUEST)
+
         cafes = Cafe.objects.filter(publication_status='published').select_related('location').prefetch_related('categories')
 
         results = []
@@ -301,7 +308,7 @@ class AdminCafeListView(generics.ListAPIView):
             qs = qs.filter(verification_status=ver_status)
         q = self.request.query_params.get('q')
         if q:
-            qs = qs.filter(Q(name__icontains=q) | Q(address__icontains=q))
+            qs = qs.filter(Q(name__icontains=q) | Q(address__icontains=q) | Q(cafe_code__icontains=q))
         return qs.order_by('-created_at')
 
 
@@ -408,11 +415,19 @@ class CafeChangeRequestReviewView(views.APIView):
         change_req.save()
 
         if decision == 'approve':
-            # Apply proposed changes safely
+            # Apply proposed changes safely with URL scheme validation
             cafe = change_req.cafe
             safe_fields = {'name', 'tagline', 'description', 'address', 'phone', 'email', 'website', 'social_instagram', 'social_facebook', 'price_range', 'cover_image_url'}
             for field, val in change_req.proposed_changes.items():
                 if field in safe_fields and hasattr(cafe, field):
+                    if field == 'cover_image_url' and val:
+                        parsed = urlparse(str(val).strip())
+                        if parsed.scheme.lower() != 'https' or not parsed.netloc:
+                            return Response({'error': 'Proposed cover_image_url must be a valid HTTPS URL.'}, status=status.HTTP_400_BAD_REQUEST)
+                    elif field in ('website', 'social_instagram', 'social_facebook') and val:
+                        parsed = urlparse(str(val).strip())
+                        if parsed.scheme.lower() not in ('http', 'https') or not parsed.netloc:
+                            return Response({'error': f'Proposed {field} must be a valid http(s) URL.'}, status=status.HTTP_400_BAD_REQUEST)
                     setattr(cafe, field, val)
             cafe.save()
 
@@ -438,10 +453,17 @@ class MenuItemListCreateView(generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         cafe = serializer.validated_data['cafe']
+        menu_cat = serializer.validated_data.get('menu_category')
+        if menu_cat and menu_cat.cafe_id != cafe.id:
+            raise PermissionDenied("Menu category must belong to the selected cafe.")
         if not self.request.user.is_platform_admin():
             if not BusinessMembership.objects.filter(cafe=cafe, user=self.request.user).exists():
                 raise PermissionDenied("You do not manage this cafe.")
-        menu_cat = serializer.validated_data.get('menu_category')
+            from business.models import Subscription
+            if Subscription.objects.filter(cafe=cafe).exists():
+                from business.entitlements import get_cafe_entitlements
+                if not get_cafe_entitlements(cafe.id)['privileges'].get('menu_editor'):
+                    raise PermissionDenied("Menu editing requires the active menu editor privilege.")
         if not menu_cat:
             menu_cat, _ = MenuCategory.objects.get_or_create(cafe=cafe, name='Main Menu', defaults={'display_order': 0})
             serializer.save(menu_category=menu_cat)
@@ -459,12 +481,29 @@ class MenuItemDetailView(generics.RetrieveUpdateDestroyAPIView):
         if not self.request.user.is_platform_admin():
             if not BusinessMembership.objects.filter(cafe=item.cafe, user=self.request.user).exists():
                 raise PermissionDenied("You do not manage this cafe.")
+            # Prevent IDOR: non-admins cannot transfer a menu item to another cafe
+            target_cafe = serializer.validated_data.get('cafe')
+            if target_cafe is not None and target_cafe.id != item.cafe_id:
+                raise PermissionDenied("Cafe ownership cannot be changed on a menu item.")
+            target_cat = serializer.validated_data.get('menu_category')
+            if target_cat is not None and target_cat.cafe_id != item.cafe_id:
+                raise PermissionDenied("Menu category must belong to the same cafe.")
+            from business.models import Subscription
+            if Subscription.objects.filter(cafe=item.cafe).exists():
+                from business.entitlements import get_cafe_entitlements
+                if not get_cafe_entitlements(item.cafe_id)['privileges'].get('menu_editor'):
+                    raise PermissionDenied("Menu editing requires the active menu editor privilege.")
         serializer.save()
 
     def perform_destroy(self, instance):
         if not self.request.user.is_platform_admin():
             if not BusinessMembership.objects.filter(cafe=instance.cafe, user=self.request.user).exists():
                 raise PermissionDenied("You do not manage this cafe.")
+            from business.models import Subscription
+            if Subscription.objects.filter(cafe=instance.cafe).exists():
+                from business.entitlements import get_cafe_entitlements
+                if not get_cafe_entitlements(instance.cafe_id)['privileges'].get('menu_editor'):
+                    raise PermissionDenied("Menu editing requires the active menu editor privilege.")
         if instance.image_public_id:
             delete_image_from_cloudinary(instance.image_public_id)
         instance.delete()
@@ -476,6 +515,12 @@ class CafePhotoListCreateView(views.APIView):
     POST: Authorized cafe owners or admins can add gallery, interior, exterior, menu, food, or cover photos.
     """
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    throttle_scope = 'upload'
+
+    def get_throttles(self):
+        if self.request.method == 'POST':
+            return [CafeKhojScopedRateThrottle()]
+        return []
 
     def get(self, request, cafe_id):
         cafe = get_object_or_404(Cafe, pk=cafe_id)
@@ -494,6 +539,21 @@ class CafePhotoListCreateView(views.APIView):
         if not request.user.is_platform_admin():
             if not BusinessMembership.objects.filter(cafe=cafe, user=request.user).exists():
                 raise PermissionDenied("You do not manage this cafe.")
+
+            from business.entitlements import get_cafe_entitlements
+            ent = get_cafe_entitlements(cafe.id)
+            limit = int(ent['privileges'].get('photo_gallery_limit') or 3)
+            if cafe.photos.count() >= limit:
+                return Response(
+                    {
+                        'error': (
+                            f"Photo gallery limit reached ({limit} photos on {ent['plan_name']}). "
+                            "Upgrade your subscription plan to upload more photos."
+                        ),
+                        'code': 'privilege_limit_reached',
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
         image_type = (request.data.get('image_type') or 'gallery').strip()
         valid_types = {c[0] for c in CafePhoto.IMAGE_TYPE_CHOICES}
@@ -531,6 +591,13 @@ class CafePhotoListCreateView(views.APIView):
 
         if not image_url:
             return Response({'error': 'An image file or image_url is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        parsed_url = urlparse(image_url)
+        if parsed_url.scheme.lower() != 'https' or not parsed_url.netloc:
+            return Response(
+                {'error': 'image_url must be a valid HTTPS URL.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         is_cover_raw = request.data.get('is_cover', False)
         is_cover = str(is_cover_raw).lower() in ('true', '1', 'yes') if not isinstance(is_cover_raw, bool) else is_cover_raw
@@ -593,6 +660,8 @@ class CafePhotoDeleteView(views.APIView):
 
 class GlobalSearchView(views.APIView):
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [CafeKhojScopedRateThrottle]
+    throttle_scope = 'search'
 
     def get(self, request):
         q = request.query_params.get('q', '').strip()

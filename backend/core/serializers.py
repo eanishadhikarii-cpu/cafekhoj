@@ -1,3 +1,6 @@
+import json
+import re
+from urllib.parse import urlparse
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
@@ -9,6 +12,14 @@ from .models import (
 from .email import send_otp_verification_email
 
 
+class PublicUserSerializer(serializers.ModelSerializer):
+    """Minimal non-PII user representation for public endpoints (e.g., reviews)."""
+    class Meta:
+        model = User
+        fields = ['id', 'username', 'first_name', 'last_name', 'avatar_url']
+        read_only_fields = fields
+
+
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
@@ -18,6 +29,14 @@ class UserSerializer(serializers.ModelSerializer):
             'bio', 'is_email_verified', 'created_at'
         ]
         read_only_fields = ['id', 'username', 'email', 'role', 'is_email_verified', 'created_at']
+
+    def validate_avatar_url(self, value):
+        if not value:
+            return value
+        parsed = urlparse(value.strip())
+        if parsed.scheme.lower() != 'https' or not parsed.netloc:
+            raise serializers.ValidationError('avatar_url must be a valid HTTPS URL.')
+        return value.strip()
 
 
 class PasswordResetRequestSerializer(serializers.Serializer):
@@ -222,6 +241,30 @@ class AuditLogSerializer(serializers.ModelSerializer):
 
 
 class AnalyticsEventSerializer(serializers.ModelSerializer):
+    anonymous_session_id = serializers.CharField(
+        max_length=120, required=False, allow_blank=True, allow_null=True
+    )
+
     class Meta:
         model = AnalyticsEvent
         fields = ['id', 'cafe', 'event_type', 'anonymous_session_id', 'metadata', 'created_at']
+
+    def validate_anonymous_session_id(self, value):
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if cleaned and not re.match(r'^[a-zA-Z0-9_.-]{1,120}$', cleaned):
+            raise serializers.ValidationError('Invalid anonymous_session_id format.')
+        return cleaned
+
+    def validate_metadata(self, value):
+        if value is None:
+            return {}
+        if not isinstance(value, dict):
+            raise serializers.ValidationError('metadata must be a JSON object.')
+        if len(value) > 10:
+            raise serializers.ValidationError('metadata cannot exceed 10 keys.')
+        serialized = json.dumps(value)
+        if len(serialized.encode('utf-8')) > 2048:
+            raise serializers.ValidationError('metadata payload exceeds maximum allowed size (2048 bytes).')
+        return value

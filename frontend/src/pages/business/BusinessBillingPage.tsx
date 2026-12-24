@@ -117,12 +117,20 @@ export const BusinessBillingPage: React.FC = () => {
     try {
       setIsSubmitting(true);
       setErrorMsg(null);
-      const res = await api.inquireSubscription({
-        cafe_id: selectedCafeId,
-        plan_id: selectedBackendPlan.id,
-        payment_method_intent: selectedPlanDef.price === 0 ? 'Free Plan' : paymentMethodIntent,
-        notes: notes.trim(),
-      });
+      const res = Number(selectedBackendPlan.price) > 0
+        ? await api.submitSubscriptionRequest({
+            cafe_id: selectedCafeId,
+            plan_id: selectedBackendPlan.id,
+            request_type: activeSub ? 'renewal' : 'new',
+            payment_method: paymentMethodIntent,
+            reason: notes.trim(),
+          })
+        : await api.inquireSubscription({
+            cafe_id: selectedCafeId,
+            plan_id: selectedBackendPlan.id,
+            payment_method_intent: 'Free Plan',
+            notes: notes.trim(),
+          });
       setInquiryResult(res);
 
       // Refresh active/pending status
@@ -255,12 +263,12 @@ export const BusinessBillingPage: React.FC = () => {
                   }`}
                 >
                   <p className="font-bold uppercase">
-                    Status: {String(inquiryResult.status || '').replace('_', ' ')}
+                    Status: {String(inquiryResult.status || 'PENDING').replace('_', ' ')}
                   </p>
-                  <p className="leading-relaxed">{inquiryResult.message}</p>
-                  {inquiryResult.subscription?.payment_reference && (
+                  <p className="leading-relaxed">{inquiryResult.message || `Request ${inquiryResult.request_reference} received. An administrator will verify payment and activate your plan.`}</p>
+                  {(inquiryResult.subscription?.payment_reference || inquiryResult.request_reference) && (
                     <p className="text-[11px] font-mono bg-white/80 p-2 rounded-lg border border-latte/50">
-                      Reference Code: {inquiryResult.subscription.payment_reference}
+                      Reference Code: {inquiryResult.subscription?.payment_reference || inquiryResult.request_reference}
                     </p>
                   )}
                 </div>

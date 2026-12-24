@@ -1,6 +1,29 @@
-from django.db import models
+from django.db import models, transaction
 from django.utils.text import slugify
 from core.models import Location, User
+
+
+class CafeIdSequence(models.Model):
+    """
+    Concurrency-safe monotonic counter for permanent Cafe IDs (CK-000001).
+    Deleted Cafe IDs are never reused.
+    """
+    name = models.CharField(max_length=50, unique=True, default='cafe_code')
+    last_value = models.PositiveIntegerField(default=0)
+
+    @classmethod
+    def next_cafe_code(cls) -> str:
+        with transaction.atomic():
+            seq, _ = cls.objects.select_for_update().get_or_create(
+                name='cafe_code',
+                defaults={'last_value': 0}
+            )
+            seq.last_value += 1
+            seq.save(update_fields=['last_value'])
+            return f"CK-{seq.last_value:06d}"
+
+    def __str__(self):
+        return f"{self.name}: {self.last_value}"
 
 
 class Category(models.Model):
@@ -70,6 +93,9 @@ class Cafe(models.Model):
     )
 
     name = models.CharField(max_length=200)
+    cafe_code = models.CharField(
+        max_length=20, unique=True, db_index=True, editable=False, null=True, blank=True
+    )
     slug = models.SlugField(max_length=240, unique=True, blank=True)
     tagline = models.CharField(max_length=255, blank=True)
     description = models.TextField()
@@ -140,6 +166,13 @@ class Cafe(models.Model):
         ]
 
     def save(self, *args, **kwargs):
+        if not self.cafe_code:
+            self.cafe_code = CafeIdSequence.next_cafe_code()
+        elif self.pk:
+            # Never allow changing an existing permanent Cafe ID
+            orig = Cafe.objects.filter(pk=self.pk).values_list('cafe_code', flat=True).first()
+            if orig and orig != self.cafe_code:
+                self.cafe_code = orig
         if not self.slug:
             base_slug = slugify(self.name)
             slug = base_slug

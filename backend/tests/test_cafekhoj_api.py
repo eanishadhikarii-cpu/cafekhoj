@@ -1,3 +1,4 @@
+from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
 from rest_framework.test import APIClient
@@ -10,6 +11,7 @@ from business.models import BusinessClaim, BusinessMembership, SubscriptionPlan
 
 class CafeKhojAPITests(TestCase):
     def setUp(self):
+        cache.clear()
         self.client = APIClient()
 
         # Users

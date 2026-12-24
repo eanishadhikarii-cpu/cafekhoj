@@ -93,6 +93,7 @@ export interface MenuCategory {
 
 export interface Cafe {
   id: number;
+  cafe_code?: string;
   name: string;
   slug: string;
   tagline?: string;
@@ -225,16 +226,142 @@ export interface AdminNotification {
   created_at: string;
 }
 
+export interface PrivilegeMap {
+  featured_listing: boolean;
+  premium_badge: boolean;
+  homepage_promotion: boolean;
+  advanced_analytics: boolean;
+  photo_gallery_limit: number;
+  priority_support: boolean;
+  promotional_banner: boolean;
+  menu_editor: boolean;
+  review_reply: boolean;
+  directions_boost: boolean;
+  [key: string]: boolean | number;
+}
+
+export interface PlanFeature {
+  id: number;
+  feature_key: string;
+  label: string;
+  value_json: any;
+  is_enabled: boolean;
+  display_order: number;
+}
+
 export interface SubscriptionPlan {
   id: number;
   name: string;
   code: string;
+  description?: string;
   price: string | number;
   currency: string;
   billing_period: 'monthly' | 'yearly';
+  duration_days?: number;
   features: string[];
+  default_privileges?: Partial<PrivilegeMap>;
+  effective_privileges?: PrivilegeMap;
+  plan_features?: PlanFeature[];
   is_active: boolean;
   display_order: number;
+}
+
+export interface CafeEntitlements {
+  cafe_id: number;
+  cafe_code?: string;
+  plan_code: string;
+  plan_name: string;
+  subscription_id?: number | null;
+  status: 'active' | 'expired' | 'cancelled' | 'suspended' | 'pending' | string;
+  is_active: boolean;
+  started_at?: string | null;
+  ends_at?: string | null;
+  remaining_days?: number | null;
+  cancel_at_period_end?: boolean;
+  privileges: PrivilegeMap;
+  overrides?: Partial<PrivilegeMap>;
+}
+
+export interface SubscriptionRecord {
+  id: number;
+  cafe: number;
+  cafe_code?: string;
+  cafe_name?: string;
+  plan: SubscriptionPlan;
+  status: 'pending' | 'active' | 'expired' | 'cancelled' | 'suspended';
+  started_at?: string | null;
+  ends_at?: string | null;
+  duration_days?: number;
+  remaining_days?: number | null;
+  payment_reference?: string;
+  is_active: boolean;
+  privileges_snapshot?: Partial<PrivilegeMap>;
+  privilege_overrides?: Partial<PrivilegeMap>;
+  effective_privileges?: PrivilegeMap;
+  cancel_at_period_end?: boolean;
+  cancellation_reason?: string;
+  cancelled_at?: string | null;
+  suspended_at?: string | null;
+  suspension_reason?: string;
+  notes?: string;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface SubscriptionRequestRecord {
+  id: number;
+  cafe: number;
+  cafe_code?: string;
+  cafe_name?: string;
+  plan: number;
+  plan_name?: string;
+  plan_code?: string;
+  plan_price?: string | number;
+  requested_by?: number;
+  requested_by_username?: string;
+  request_type: 'new' | 'upgrade' | 'downgrade' | 'renewal' | 'cancellation';
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled';
+  payment_method?: string;
+  payment_reference?: string;
+  duration_days?: number;
+  reason?: string;
+  admin_notes?: string;
+  rejection_reason?: string;
+  reviewed_by_username?: string;
+  reviewed_at?: string | null;
+  created_at: string;
+}
+
+export interface SubscriptionHistoryRecord {
+  id: number;
+  cafe: number;
+  cafe_code?: string;
+  cafe_name?: string;
+  subscription?: number | null;
+  action: string;
+  actor_username?: string;
+  previous_plan_code?: string;
+  new_plan_code?: string;
+  details_json?: Record<string, any>;
+  created_at: string;
+}
+
+export interface AppNotification {
+  id: number;
+  recipient_scope: 'owner' | 'admin' | 'user';
+  user?: number | null;
+  cafe?: number | null;
+  cafe_code?: string;
+  cafe_name?: string;
+  notification_type: string;
+  title: string;
+  message: string;
+  severity: 'info' | 'warning' | 'critical';
+  is_read: boolean;
+  read_at?: string | null;
+  action_url?: string;
+  metadata_json?: Record<string, any>;
+  created_at: string;
 }
 
 export interface Promotion {

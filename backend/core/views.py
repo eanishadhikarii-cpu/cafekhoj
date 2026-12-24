@@ -1,16 +1,27 @@
 import hashlib
 import logging
+import re
 from datetime import timedelta
+from django.conf import settings
 from django.contrib.auth import authenticate
 from django.db import transaction
 from django.db.models import Count, Q
+from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import views, generics, status, permissions
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.parsers import MultiPartParser, FormParser
-from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.response import Response
+from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
+from .throttling import (
+    CafeKhojScopedRateThrottle,
+    clear_login_failures,
+    get_login_lockout_remaining,
+    record_login_failure,
+)
+from .token_serializers import PasswordAwareTokenRefreshSerializer
 
 from .models import (
     User, Location, AuditLog, AnalyticsEvent, EmailOTP, PasswordResetChallenge,
@@ -62,7 +73,50 @@ def get_device_identifier(request):
         # Construct fallback fingerprint from IP + User Agent
         raw = f"{get_client_ip(request)}-{request.META.get('HTTP_USER_AGENT', 'unknown')}"
         device_id = hashlib.sha256(raw.encode('utf-8')).hexdigest()[:32]
-    return str(device_id).strip()
+    cleaned = re.sub(r'[^a-zA-Z0-9_.:-]', '', str(device_id).strip())[:128]
+    return cleaned or hashlib.sha256(b'default-device').hexdigest()[:32]
+
+
+def _set_auth_cookies(response: Response, access_token: str, refresh_token: str | None = None) -> Response:
+    response['Cache-Control'] = 'no-store'
+    response['Pragma'] = 'no-cache'
+    access_max_age = int(settings.SIMPLE_JWT['ACCESS_TOKEN_LIFETIME'].total_seconds())
+    response.set_cookie(
+        key=getattr(settings, 'JWT_ACCESS_COOKIE_NAME', 'cafekhoj_access'),
+        value=access_token,
+        max_age=access_max_age,
+        httponly=True,
+        secure=getattr(settings, 'JWT_COOKIE_SECURE', False),
+        samesite=getattr(settings, 'JWT_COOKIE_SAMESITE', 'Lax'),
+        path='/',
+    )
+    if refresh_token:
+        refresh_max_age = int(settings.SIMPLE_JWT['REFRESH_TOKEN_LIFETIME'].total_seconds())
+        response.set_cookie(
+            key=getattr(settings, 'JWT_REFRESH_COOKIE_NAME', 'cafekhoj_refresh'),
+            value=refresh_token,
+            max_age=refresh_max_age,
+            httponly=True,
+            secure=getattr(settings, 'JWT_COOKIE_SECURE', False),
+            samesite=getattr(settings, 'JWT_COOKIE_SAMESITE', 'Lax'),
+            path='/',
+        )
+    return response
+
+
+def _clear_auth_cookies(response: Response) -> Response:
+    samesite = getattr(settings, 'JWT_COOKIE_SAMESITE', 'Lax')
+    response.delete_cookie(
+        key=getattr(settings, 'JWT_ACCESS_COOKIE_NAME', 'cafekhoj_access'),
+        path='/',
+        samesite=samesite,
+    )
+    response.delete_cookie(
+        key=getattr(settings, 'JWT_REFRESH_COOKIE_NAME', 'cafekhoj_refresh'),
+        path='/',
+        samesite=samesite,
+    )
+    return response
 
 
 def get_device_name(request):
@@ -159,7 +213,10 @@ def health_check(request):
 
 class RegisterView(generics.CreateAPIView):
     serializer_class = RegisterSerializer
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [CafeKhojScopedRateThrottle]
+    throttle_scope = 'register'
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -175,7 +232,10 @@ class RegisterView(generics.CreateAPIView):
 
 
 class VerifyOTPView(views.APIView):
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [CafeKhojScopedRateThrottle]
+    throttle_scope = 'otp_verify'
 
     def post(self, request):
         serializer = VerifyOTPSerializer(data=request.data)
@@ -184,10 +244,12 @@ class VerifyOTPView(views.APIView):
         email = serializer.validated_data['email'].strip().lower()
         code = serializer.validated_data['code'].strip()
 
-        try:
-            user = User.objects.get(email__iexact=email)
-        except User.DoesNotExist:
-            return Response({'error': 'No account found with this email address.'}, status=status.HTTP_404_NOT_FOUND)
+        user = User.objects.filter(email__iexact=email).first()
+        if not user:
+            return Response(
+                {'error': 'Invalid or expired verification code.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         if user.is_email_verified:
             return Response({'message': 'Email is already verified. You may proceed to login.', 'verified': True})
@@ -215,7 +277,10 @@ class VerifyOTPView(views.APIView):
 
 
 class ResendOTPView(views.APIView):
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [CafeKhojScopedRateThrottle]
+    throttle_scope = 'otp_resend'
 
     def post(self, request):
         serializer = ResendOTPSerializer(data=request.data)
@@ -223,10 +288,12 @@ class ResendOTPView(views.APIView):
 
         email = serializer.validated_data['email'].strip().lower()
 
-        try:
-            user = User.objects.get(email__iexact=email)
-        except User.DoesNotExist:
-            return Response({'error': 'No account found with this email address.'}, status=status.HTTP_404_NOT_FOUND)
+        user = User.objects.filter(email__iexact=email).first()
+        if not user:
+            # Generic response avoids email enumeration.
+            return Response({
+                'message': 'If an unverified account uses that email, a new 6-digit verification code has been sent.'
+            }, status=status.HTTP_200_OK)
 
         if user.is_email_verified:
             return Response({'message': 'Email is already verified. You may log in.', 'verified': True})
@@ -256,8 +323,9 @@ class ResendOTPView(views.APIView):
 
 
 class PasswordResetRequestView(views.APIView):
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [CafeKhojScopedRateThrottle]
     throttle_scope = 'password_reset_request'
 
     def post(self, request):
@@ -286,8 +354,9 @@ class PasswordResetRequestView(views.APIView):
 
 
 class PasswordResetConfirmView(views.APIView):
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [CafeKhojScopedRateThrottle]
     throttle_scope = 'password_reset_confirm'
 
     def post(self, request):
@@ -319,7 +388,10 @@ class PasswordResetConfirmView(views.APIView):
 
 
 class LoginView(views.APIView):
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [CafeKhojScopedRateThrottle]
+    throttle_scope = 'login'
 
     def post(self, request):
         if not isinstance(request.data, dict):
@@ -339,6 +411,19 @@ class LoginView(views.APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        ip_addr = get_client_ip(request)
+        lockout_remaining = get_login_lockout_remaining(username, ip_addr)
+        if lockout_remaining > 0:
+            res = Response(
+                {
+                    'error': f'Too many failed login attempts. Please try again in {lockout_remaining} seconds.',
+                    'retry_after': lockout_remaining,
+                },
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+            res['Retry-After'] = str(lockout_remaining)
+            return res
+
         # Try authenticating with username or email
         user = authenticate(username=username, password=password)
         if not user:
@@ -347,6 +432,17 @@ class LoginView(views.APIView):
                 user = authenticate(username=user_obj.username, password=password)
 
         if not user:
+            lock_seconds = record_login_failure(username, ip_addr)
+            if lock_seconds > 0:
+                res = Response(
+                    {
+                        'error': f'Too many failed login attempts. Please try again in {lock_seconds} seconds.',
+                        'retry_after': lock_seconds,
+                    },
+                    status=status.HTTP_429_TOO_MANY_REQUESTS,
+                )
+                res['Retry-After'] = str(lock_seconds)
+                return res
             return Response(
                 {'error': 'Invalid credentials. Please check your username/email and password.'},
                 status=status.HTTP_401_UNAUTHORIZED
@@ -372,12 +468,13 @@ class LoginView(views.APIView):
                 'email': user.email
             }, status=status.HTTP_403_FORBIDDEN)
 
+        clear_login_failures(username, ip_addr)
+
         # -------------------------------------------------------------
         # Operator Device Authorization Policy (1 active authorized device)
         # -------------------------------------------------------------
         device_id = get_device_identifier(request)
         device_name = get_device_name(request)
-        ip_addr = get_client_ip(request)
         user_agent = request.META.get('HTTP_USER_AGENT', '')
 
         if user.is_business_owner():
@@ -386,7 +483,7 @@ class LoginView(views.APIView):
 
             if active_sessions.exists() and not has_matching_session:
                 # Operator has an active device elsewhere: block login and submit request for platform admin review
-                auth_req, _ = DeviceAuthorizationRequest.objects.get_or_create(
+                auth_req, created = DeviceAuthorizationRequest.objects.get_or_create(
                     user=user,
                     device_id=device_id,
                     status='pending',
@@ -397,15 +494,22 @@ class LoginView(views.APIView):
                     }
                 )
 
-                AdminNotification.objects.get_or_create(
-                    notification_type='device_auth_pending',
-                    link='/admin/devices',
-                    defaults={
-                        'title': f"Device Authorization Required: {user.email}",
-                        'message': f"Operator {user.email} attempted login from unauthorized device '{device_name}' (IP: {ip_addr}). Maximum 1 device permitted.",
-                        'severity': 'warning'
-                    }
-                )
+                if created:
+                    AdminNotification.objects.create(
+                        notification_type='device_auth_pending',
+                        link='/admin/devices',
+                        title=f"Device Authorization Required: {user.email}",
+                        message=f"Operator {user.email} attempted login from unauthorized device '{device_name}' (IP: {ip_addr}). Maximum 1 device permitted.",
+                        severity='warning',
+                    )
+                    AuditLog.objects.create(
+                        actor_user=user,
+                        action='device_authorization_requested',
+                        entity_type='DeviceAuthorizationRequest',
+                        entity_id=str(auth_req.id),
+                        details={'device_name': device_name, 'ip_address': ip_addr},
+                        ip_address=ip_addr or None,
+                    )
 
                 return Response({
                     'status': 'device_authorization_required',
@@ -428,23 +532,89 @@ class LoginView(views.APIView):
                 }
             )
 
-        # Issue JWT tokens
+        # Issue JWT tokens + set HttpOnly cookies & CSRF token
         refresh = RefreshToken.for_user(user)
         if user.password_changed_at:
             refresh['password_version'] = int(user.password_changed_at.timestamp())
-        return Response({
+        access_str = str(refresh.access_token)
+        refresh_str = str(refresh)
+        get_token(request)
+
+        res = Response({
             'user': UserSerializer(user).data,
-            'access': str(refresh.access_token),
-            'refresh': str(refresh),
+            'access': access_str,
+            'refresh': refresh_str,
             'message': 'Login successful.'
         })
+        return _set_auth_cookies(res, access_str, refresh_str)
+
+
+class CookieTokenRefreshView(views.APIView):
+    """
+    Refreshes access tokens using either the HttpOnly refresh cookie (browser clients)
+    or JSON body `refresh` (backward compatibility for API/mobile/test clients).
+    Enforces token rotation and blacklisting to prevent refresh-token replay.
+    """
+    authentication_classes = []
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [CafeKhojScopedRateThrottle]
+    throttle_scope = 'token_refresh'
+
+    def post(self, request):
+        refresh_token = (
+            (request.data.get('refresh') if isinstance(request.data, dict) else None)
+            or request.COOKIES.get(getattr(settings, 'JWT_REFRESH_COOKIE_NAME', 'cafekhoj_refresh'))
+        )
+        if not refresh_token:
+            return Response({'detail': 'Refresh token is required.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+        serializer = PasswordAwareTokenRefreshSerializer(data={'refresh': refresh_token})
+        try:
+            serializer.is_valid(raise_exception=True)
+        except AuthenticationFailed as exc:
+            res = Response({'detail': str(exc)}, status=status.HTTP_401_UNAUTHORIZED)
+            return _clear_auth_cookies(res)
+        except TokenError:
+            res = Response({'detail': 'Refresh token is invalid or expired.'}, status=status.HTTP_401_UNAUTHORIZED)
+            return _clear_auth_cookies(res)
+
+        data = serializer.validated_data
+        access_str = data.get('access')
+        new_refresh_str = data.get('refresh')
+        get_token(request)
+        res = Response(data, status=status.HTTP_200_OK)
+        if access_str:
+            _set_auth_cookies(res, access_str, new_refresh_str)
+        return res
+
+
+class LogoutView(views.APIView):
+    """Blacklists the refresh token and clears HttpOnly authentication cookies."""
+    authentication_classes = []
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        refresh_token = (
+            (request.data.get('refresh') if isinstance(request.data, dict) else None)
+            or request.COOKIES.get(getattr(settings, 'JWT_REFRESH_COOKIE_NAME', 'cafekhoj_refresh'))
+        )
+        if refresh_token:
+            try:
+                token = RefreshToken(refresh_token)
+                token.blacklist()
+            except Exception:
+                pass
+        res = Response({'message': 'Logged out successfully.'}, status=status.HTTP_200_OK)
+        return _clear_auth_cookies(res)
 
 
 class MeView(views.APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        return Response(UserSerializer(request.user).data)
+        res = Response(UserSerializer(request.user).data)
+        res['Cache-Control'] = 'no-store'
+        return res
 
     def patch(self, request):
         old_public_id = request.user.avatar_public_id
@@ -463,6 +633,8 @@ class ImageUploadView(views.APIView):
     """
     permission_classes = [permissions.IsAuthenticated]
     parser_classes = [MultiPartParser, FormParser]
+    throttle_classes = [CafeKhojScopedRateThrottle]
+    throttle_scope = 'upload'
 
     def post(self, request):
         uploaded_file = request.FILES.get('image') or request.FILES.get('file')
@@ -535,6 +707,14 @@ class OperatorDeauthorizeDeviceView(views.APIView):
         device = get_object_or_404(DeviceSession, pk=pk, user=request.user)
         device.is_active = False
         device.save(update_fields=['is_active'])
+        AuditLog.objects.create(
+            actor_user=request.user,
+            action='device_revoked',
+            entity_type='DeviceSession',
+            entity_id=str(device.id),
+            details={'device_name': device.device_name},
+            ip_address=get_client_ip(request) or None,
+        )
         return Response({'message': f"Device '{device.device_name}' deauthorized successfully."})
 
 
@@ -587,6 +767,15 @@ class AdminDeviceRequestReviewView(views.APIView):
                     'last_active_at': timezone.now()
                 }
             )
+
+        AuditLog.objects.create(
+            actor_user=request.user,
+            action=f'device_{decision}d',
+            entity_type='DeviceAuthorizationRequest',
+            entity_id=str(auth_req.id),
+            details={'target_user': auth_req.user.email, 'device_name': auth_req.device_name},
+            ip_address=get_client_ip(request) or None,
+        )
 
         return Response({
             'message': f"Device authorization request {decision}d successfully.",
@@ -647,12 +836,6 @@ class AdminPlatformDelegateView(views.APIView):
                 'error': 'Only the primary project owner platform administrator can designate additional administrators.'
             }, status=status.HTTP_403_FORBIDDEN)
 
-        current_count = PlatformAdministrator.objects.count()
-        if current_count >= 2:
-            return Response({
-                'error': 'Maximum limit of 2 platform administrators has already been reached. Revoke an existing administrator before adding another.'
-            }, status=status.HTTP_400_BAD_REQUEST)
-
         email = request.data.get('email', '').strip().lower()
         full_name = request.data.get('full_name', '').strip()
         notes = request.data.get('notes', '')
@@ -660,41 +843,46 @@ class AdminPlatformDelegateView(views.APIView):
         if not email:
             return Response({'error': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Check or create user
-        user = User.objects.filter(email__iexact=email).first()
-        if not user:
-            user = User.objects.create_user(
-                username=email.split('@')[0],
-                email=email,
-                first_name=full_name.split(' ')[0] if full_name else 'Platform',
-                last_name=' '.join(full_name.split(' ')[1:]) if len(full_name.split(' ')) > 1 else 'Admin',
-                role='admin',
-                is_staff=True,
-                is_superuser=True,
-                is_email_verified=True
+        with transaction.atomic():
+            current_count = PlatformAdministrator.objects.select_for_update().count()
+            if current_count >= 2:
+                return Response({
+                    'error': 'Maximum limit of 2 platform administrators has already been reached. Revoke an existing administrator before adding another.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            user = User.objects.filter(email__iexact=email).first()
+            if not user:
+                user = User.objects.create_user(
+                    username=email.split('@')[0],
+                    email=email,
+                    first_name=full_name.split(' ')[0] if full_name else 'Platform',
+                    last_name=' '.join(full_name.split(' ')[1:]) if len(full_name.split(' ')) > 1 else 'Admin',
+                    role='admin',
+                    is_staff=True,
+                    is_superuser=True,
+                    is_email_verified=True
+                )
+            else:
+                user.role = 'admin'
+                user.is_staff = True
+                user.is_superuser = True
+                user.is_email_verified = True
+                user.save()
+
+            admin_rec = PlatformAdministrator.objects.create(
+                user=user,
+                is_primary=False,
+                designated_by=request.user,
+                notes=notes
             )
-        else:
-            user.role = 'admin'
-            user.is_staff = True
-            user.is_superuser = True
-            user.is_email_verified = True
-            user.save()
 
-        # Create PlatformAdministrator record
-        admin_rec = PlatformAdministrator.objects.create(
-            user=user,
-            is_primary=False,
-            designated_by=request.user,
-            notes=notes
-        )
-
-        AuditLog.objects.create(
-            actor_user=request.user,
-            action='administrator_delegated',
-            entity_type='PlatformAdministrator',
-            entity_id=str(admin_rec.id),
-            details={'delegated_user': user.email, 'assigned_by': request.user.email}
-        )
+            AuditLog.objects.create(
+                actor_user=request.user,
+                action='administrator_delegated',
+                entity_type='PlatformAdministrator',
+                entity_id=str(admin_rec.id),
+                details={'delegated_user': user.email, 'assigned_by': request.user.email}
+            )
 
         return Response({
             'message': f"User {user.email} successfully designated as the 2nd platform administrator.",
@@ -719,8 +907,12 @@ class LocationListView(generics.ListAPIView):
 
 class AnalyticsTrackView(views.APIView):
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [CafeKhojScopedRateThrottle]
+    throttle_scope = 'analytics'
 
     def post(self, request):
+        if not isinstance(request.data, dict):
+            return Response({'error': 'Invalid payload.'}, status=status.HTTP_400_BAD_REQUEST)
         serializer = AnalyticsEventSerializer(data=request.data)
         if serializer.is_valid():
             serializer.save()

@@ -252,7 +252,7 @@ export const CafeDetailPage: React.FC = () => {
               <a
                 href={`https://www.google.com/maps/dir/?api=1&destination=${cafe.latitude},${cafe.longitude}`}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 onClick={handleDirectionClick}
                 className="px-5 py-2 rounded-full text-xs font-bold bg-caramel text-white hover:bg-caramel-600 shadow-warm flex items-center gap-1.5 transition-transform active:scale-95"
               >
@@ -406,7 +406,7 @@ export const CafeDetailPage: React.FC = () => {
                 {cafe.website && (
                   <div className="flex items-center gap-2 text-espresso">
                     <Globe className="w-3.5 h-3.5 text-caramel flex-shrink-0" />
-                    <a href={cafe.website} target="_blank" rel="noreferrer" className="text-caramel hover:underline truncate">
+                    <a href={/^https?:\/\//i.test(cafe.website) ? cafe.website : '#'} target="_blank" rel="noopener noreferrer" className="text-caramel hover:underline truncate">
                       {cafe.website}
                     </a>
                   </div>
@@ -595,7 +595,7 @@ export const CafeDetailPage: React.FC = () => {
               <a
                 href={`https://www.google.com/maps/dir/?api=1&destination=${cafe.latitude},${cafe.longitude}`}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="px-6 py-2.5 rounded-full text-xs font-bold bg-caramel text-white hover:bg-caramel-600 transition-colors shadow-warm flex items-center gap-1.5"
               >
                 <Navigation className="w-3.5 h-3.5" />

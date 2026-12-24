@@ -3,9 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import {
   ShieldCheck, Upload, FileText, CheckCircle2, XCircle, AlertCircle,
   Eye, Users, Coffee, MessageSquare, Flag, Loader2, ArrowRight,
-  Smartphone, Bell, Check, MapPin, Star, UserPlus, RefreshCw
+  Smartphone, Bell, Check, MapPin, Star, UserPlus, RefreshCw,
+  Crown, Hash, Calendar, TrendingUp, CreditCard, Clock, Search,
+  ChevronDown, ChevronUp, Settings
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { NotificationBell } from '../../components/common/NotificationBell';
 import { useAuth } from '../../context/AuthContext';
 import {
   BusinessClaim, DeviceAuthorizationRequest, AdminNotification,
@@ -23,7 +26,34 @@ export const AdminDashboardPage: React.FC = () => {
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
   const [platformAdmins, setPlatformAdmins] = useState<PlatformAdministrator[]>([]);
   const [cafes, setCafes] = useState<Cafe[]>([]);
-  const [activeTab, setActiveTab] = useState<'overview' | 'cafes' | 'devices' | 'claims' | 'notifications' | 'administrators' | 'reports' | 'import'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'cafes' | 'devices' | 'claims' | 'notifications' | 'administrators' | 'reports' | 'import' | 'subscriptions'>('overview');
+
+  // Subscription management state
+  const [subOverview, setSubOverview] = useState<any>(null);
+  const [subRequests, setSubRequests] = useState<any[]>([]);
+  const [subHistory, setSubHistory] = useState<any[]>([]);
+  const [subPlans, setSubPlans] = useState<any[]>([]);
+  const [subLoading, setSubLoading] = useState(false);
+  const [subSearchQ, setSubSearchQ] = useState('');
+  const [subPlanFilter, setSubPlanFilter] = useState('');
+  const [subStatusFilter, setSubStatusFilter] = useState('');
+  const [subPage, setSubPage] = useState(1);
+  const [subReqFilter, setSubReqFilter] = useState('');
+  // Assign subscription form
+  const [assignCafeCode, setAssignCafeCode] = useState('');
+  const [assignPlanId, setAssignPlanId] = useState('');
+  const [assignDays, setAssignDays] = useState('30');
+  const [assignPrivileges, setAssignPrivileges] = useState<Record<string, boolean | number>>({});
+  const [assignPayRef, setAssignPayRef] = useState('');
+  const [assignNotes, setAssignNotes] = useState('');
+  const [isAssigning, setIsAssigning] = useState(false);
+  const [assignResult, setAssignResult] = useState<any>(null);
+  const [assignError, setAssignError] = useState<string | null>(null);
+  // Action on existing subscription
+  const [actionSubId, setActionSubId] = useState('');
+  const [actionType, setActionType] = useState('suspend');
+  const [actionReason, setActionReason] = useState('');
+  const [isActioning, setIsActioning] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
   // Delegate Admin Form State
@@ -78,6 +108,149 @@ export const AdminDashboardPage: React.FC = () => {
 
     loadAdminData();
   }, [user, isAdmin]);
+
+  const loadSubData = async (q = subSearchQ, plan = subPlanFilter, st = subStatusFilter, page = subPage) => {
+    setSubLoading(true);
+    try {
+      const [overview, requests, history, plans] = await Promise.all([
+        api.getAdminSubscriptionOverview({ q, plan, status: st, page }).catch(() => null),
+        api.getAdminSubscriptionRequests({ status: subReqFilter || undefined }).catch(() => []),
+        api.getAdminSubscriptionHistory(q || undefined).catch(() => []),
+        api.getAdminSubscriptionPlans().catch(() => []),
+      ]);
+      setSubOverview(overview);
+      const requestData: any = requests;
+      const historyData: any = history;
+      setSubRequests(Array.isArray(requestData) ? requestData : requestData?.results || []);
+      setSubHistory(Array.isArray(historyData) ? historyData : historyData?.results || []);
+      setSubPlans(Array.isArray(plans) ? plans : []);
+    } finally {
+      setSubLoading(false);
+    }
+  };
+
+  const handleAssignSubscription = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAssignError(null);
+    setAssignResult(null);
+    if (!assignCafeCode.trim() || !assignPlanId) {
+      setAssignError('Cafe Code and Plan are required.');
+      return;
+    }
+    try {
+      setIsAssigning(true);
+      const res = await api.assignAdminSubscription({
+        cafe_code: assignCafeCode.trim().toUpperCase(),
+        plan_id: Number(assignPlanId),
+        duration_days: Number(assignDays) || 30,
+        privilege_overrides: assignPrivileges,
+        payment_reference: assignPayRef.trim(),
+        notes: assignNotes.trim(),
+      });
+      setAssignResult(res);
+      await loadSubData();
+    } catch (err: any) {
+      setAssignError(err.message || 'Assignment failed.');
+    } finally {
+      setIsAssigning(false);
+    }
+  };
+
+  const handleCreateSubscriptionPlan = async () => {
+    const name = window.prompt('Plan name (for example, Featured Showcase):');
+    if (!name?.trim()) return;
+    const code = window.prompt('Unique plan code (lowercase, for example, featured):');
+    if (!code?.trim()) return;
+    const price = Number(window.prompt('Monthly/period price in NPR:', '0'));
+    const duration = Number(window.prompt('Duration in days:', '30'));
+    if (!Number.isFinite(price) || price < 0 || !Number.isInteger(duration) || duration < 0) {
+      alert('Enter a valid non-negative price and whole number duration.');
+      return;
+    }
+    try {
+      await api.createAdminSubscriptionPlan({
+        name: name.trim(), code: code.trim().toLowerCase(), price, currency: 'NPR',
+        billing_period: 'custom', duration_days: duration, description: '',
+        features: [], default_privileges: {}, is_active: true,
+        display_order: subPlans.length + 1,
+      });
+      await loadSubData();
+    } catch (err: any) {
+      alert(err.message || 'Could not create the plan.');
+    }
+  };
+
+  const handleEditSubscriptionPlan = async (plan: any) => {
+    const name = window.prompt('Plan name:', plan.name);
+    if (name === null) return;
+    const description = window.prompt('Plan description:', plan.description || '');
+    if (description === null) return;
+    const priceText = window.prompt(`Price in NPR for ${plan.name}:`, String(plan.price));
+    if (priceText === null) return;
+    const durationText = window.prompt(`Duration in days for ${plan.name}:`, String(plan.duration_days));
+    if (durationText === null) return;
+    const orderText = window.prompt(`Display order for ${plan.name}:`, String(plan.display_order));
+    if (orderText === null) return;
+    const price = Number(priceText);
+    const duration = Number(durationText);
+    const order = Number(orderText);
+    const featuresText = window.prompt('Display features (JSON list of strings):', JSON.stringify(plan.features || [], null, 2));
+    if (featuresText === null) return;
+    const privilegesText = window.prompt('Plan privileges (JSON object):', JSON.stringify(plan.effective_privileges || plan.default_privileges || {}, null, 2));
+    if (!Number.isFinite(price) || price < 0 || !Number.isInteger(duration) || duration < 0 || !Number.isInteger(order) || privilegesText === null) return;
+    try {
+      const features = JSON.parse(featuresText);
+      if (!Array.isArray(features) || features.some((feature) => typeof feature !== 'string')) throw new Error('Features must be a JSON list of strings.');
+      const privileges = JSON.parse(privilegesText);
+      if (!privileges || typeof privileges !== 'object' || Array.isArray(privileges)) throw new Error('Privileges must be a JSON object.');
+      await api.updateAdminSubscriptionPlan(plan.id, { name: name.trim(), description, price, duration_days: duration, display_order: order, features, default_privileges: privileges });
+      await loadSubData();
+    } catch (err: any) {
+      alert(err.message || 'Could not update the plan.');
+    }
+  };
+
+  const handleToggleSubscriptionPlan = async (plan: any) => {
+    try {
+      await api.updateAdminSubscriptionPlan(plan.id, { is_active: !plan.is_active });
+      await loadSubData();
+    } catch (err: any) {
+      alert(err.message || 'Could not change plan availability.');
+    }
+  };
+
+  const handleSubscriptionAction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!actionSubId) return;
+    try {
+      setIsActioning(true);
+      await api.performAdminSubscriptionAction(Number(actionSubId), {
+        action: actionType as any,
+        reason: actionReason.trim(),
+      });
+      alert(`Action '${actionType}' applied to subscription #${actionSubId}.`);
+      setActionSubId('');
+      setActionReason('');
+      await loadSubData();
+    } catch (err: any) {
+      alert(err.message || 'Action failed.');
+    } finally {
+      setIsActioning(false);
+    }
+  };
+
+  const handleReviewSubRequest = async (id: number, decision: 'approve' | 'reject') => {
+    const notes = window.prompt(`Notes for ${decision}:`, '') ?? null;
+    if (notes === null) return;
+    const rejection_reason = decision === 'reject' ? (window.prompt('Rejection reason:') || '') : '';
+    try {
+      await api.reviewAdminSubscriptionRequest(id, { decision, admin_notes: notes, rejection_reason });
+      await loadSubData();
+      alert(`Request ${decision}d.`);
+    } catch (err: any) {
+      alert(err.message || 'Action failed.');
+    }
+  };
 
   const handleClaimDecision = async (claimId: number, decision: 'approve' | 'reject') => {
     const adminNotes = window.prompt(`Enter notes for ${decision} action:`, 'Verified against PAN/business registration');
@@ -201,6 +374,7 @@ export const AdminDashboardPage: React.FC = () => {
           <p className="text-xs text-subtext">Jhapa, Nepal &bull; Real Database Controls</p>
         </div>
         <div className="flex items-center gap-2">
+          <NotificationBell scope="admin" onNavigate={(url) => url && navigate(url)} />
           <div className="px-3 py-1.5 rounded-xl bg-white border border-latte text-xs font-semibold text-espresso flex items-center gap-2">
             <Users className="w-4 h-4 text-caramel" />
             <span>Admins: <strong>{platformAdmins.length}/2</strong></span>
@@ -219,10 +393,14 @@ export const AdminDashboardPage: React.FC = () => {
           { id: 'administrators', label: `Administrators (${platformAdmins.length}/2)` },
           { id: 'reports', label: `Reports (${reports.filter((r) => r.status === 'pending').length})` },
           { id: 'import', label: 'CSV Bulk Import' },
+          { id: 'subscriptions', label: `Subscriptions${subOverview?.metrics?.pending_requests ? ` (${subOverview.metrics.pending_requests})` : ''}` },
         ].map((tab) => (
           <button
             key={tab.id}
-            onClick={() => setActiveTab(tab.id as any)}
+            onClick={() => {
+              setActiveTab(tab.id as any);
+              if (tab.id === 'subscriptions' && !subOverview) loadSubData();
+            }}
             className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors ${
               activeTab === tab.id
                 ? 'bg-espresso text-cream shadow-warm'
@@ -634,6 +812,435 @@ export const AdminDashboardPage: React.FC = () => {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab 9: Subscription Management */}
+      {activeTab === 'subscriptions' && (
+        <div className="space-y-6">
+          {/* Refresh + Search Bar */}
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex-1 min-w-[200px] relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-subtext" />
+              <input
+                type="text"
+                value={subSearchQ}
+                onChange={(e) => setSubSearchQ(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && (setSubPage(1), loadSubData(subSearchQ, subPlanFilter, subStatusFilter, 1))}
+                placeholder="Search by Cafe ID, name..."
+                className="w-full pl-8 pr-3 py-2 text-xs rounded-xl border border-latte bg-white text-espresso focus:outline-none focus:border-caramel"
+              />
+            </div>
+            <select
+              value={subPlanFilter}
+              onChange={(e) => setSubPlanFilter(e.target.value)}
+              className="text-xs px-3 py-2 rounded-xl border border-latte bg-white text-espresso"
+            >
+              <option value="">All Plans</option>
+              <option value="free">Free Explorer</option>
+              <option value="featured">Featured Showcase</option>
+              <option value="premium">Premium Business</option>
+              <option value="business_plus">Business Plus</option>
+            </select>
+            <select
+              value={subStatusFilter}
+              onChange={(e) => setSubStatusFilter(e.target.value)}
+              className="text-xs px-3 py-2 rounded-xl border border-latte bg-white text-espresso"
+            >
+              <option value="">All Statuses</option>
+              <option value="active">Active</option>
+              <option value="expired">Expired</option>
+              <option value="suspended">Suspended</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+            <button
+              onClick={() => (setSubPage(1), loadSubData(subSearchQ, subPlanFilter, subStatusFilter, 1))}
+              disabled={subLoading}
+              className="px-4 py-2 rounded-full text-xs font-bold bg-caramel text-white hover:bg-caramel-600 flex items-center gap-1.5"
+            >
+              {subLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+              <span>Search</span>
+            </button>
+          </div>
+
+          {/* Metrics Overview */}
+          {subOverview?.metrics && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              {[
+                { label: 'Total Cafes', val: subOverview.metrics.total_cafes, color: 'text-espresso' },
+                { label: 'Free Explorer', val: subOverview.metrics.free_explorer_cafes, color: 'text-subtext' },
+                { label: 'Featured', val: subOverview.metrics.featured_showcase_cafes, color: 'text-amber-600' },
+                { label: 'Premium', val: subOverview.metrics.premium_business_cafes, color: 'text-caramel' },
+                { label: 'Business Plus', val: subOverview.metrics.business_plus_cafes, color: 'text-sage-600' },
+                { label: 'Pending Requests', val: subOverview.metrics.pending_requests, color: 'text-rose-600' },
+                { label: 'Expiring Soon', val: subOverview.metrics.expiring_soon, color: 'text-amber-600' },
+                { label: 'Expired', val: subOverview.metrics.expired_subscriptions, color: 'text-rose-600' },
+                { label: 'Pending Renewals', val: subOverview.metrics.pending_renewals, color: 'text-amber-600' },
+                { label: 'Cancellations', val: subOverview.metrics.pending_cancellations, color: 'text-subtext' },
+                { label: 'Active Subs', val: subOverview.metrics.active_subscriptions, color: 'text-emerald-600' },
+                { label: 'Revenue (NPR)', val: `₨${Number(subOverview.metrics.recorded_revenue_npr || 0).toLocaleString()}`, color: 'text-sage-600' },
+              ].map((m) => (
+                <div key={m.label} className="bg-white rounded-2xl p-3.5 border border-latte shadow-warm">
+                  <span className="text-[10px] font-bold uppercase text-subtext block">{m.label}</span>
+                  <p className={`font-serif text-xl font-bold mt-1 ${m.color}`}>{m.val ?? 0}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Cafe Subscription Records Table */}
+          {subOverview?.records && subOverview.records.length > 0 && (
+            <div className="bg-white rounded-3xl p-5 border border-latte shadow-warm space-y-3">
+              <h3 className="font-serif text-base font-bold text-espresso">Cafe Subscription Records</h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-cream-100 text-espresso font-bold uppercase border-b border-latte">
+                    <tr>
+                      <th className="p-2.5">Cafe ID</th>
+                      <th className="p-2.5">Cafe Name</th>
+                      <th className="p-2.5">Plan</th>
+                      <th className="p-2.5">Status</th>
+                      <th className="p-2.5">Expires</th>
+                      <th className="p-2.5">Days Left</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-latte/50">
+                    {subOverview.records.map((rec: any) => (
+                      <tr key={rec.cafe_id} className="hover:bg-cream-50/50">
+                        <td className="p-2.5 font-mono font-bold text-caramel">{rec.cafe_code || `#${rec.cafe_id}`}</td>
+                        <td className="p-2.5 font-semibold text-espresso">{rec.cafe_name}</td>
+                        <td className="p-2.5">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            rec.plan_code === 'business_plus' ? 'bg-sage-100 text-sage-700' :
+                            rec.plan_code === 'premium' ? 'bg-caramel/10 text-caramel' :
+                            rec.plan_code === 'featured' ? 'bg-amber-100 text-amber-800' :
+                            'bg-cream-200 text-subtext'
+                          }`}>{rec.plan_name}</span>
+                        </td>
+                        <td className="p-2.5">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            rec.is_active ? 'bg-emerald-100 text-emerald-800' :
+                            rec.status === 'expired' ? 'bg-rose-100 text-rose-800' :
+                            'bg-amber-100 text-amber-800'
+                          }`}>{rec.status}</span>
+                        </td>
+                        <td className="p-2.5 text-subtext">
+                          {rec.ends_at ? new Date(rec.ends_at).toLocaleDateString() : '∞'}
+                        </td>
+                        <td className={`p-2.5 font-bold ${
+                          (rec.remaining_days ?? 999) <= 3 ? 'text-rose-600' :
+                          (rec.remaining_days ?? 999) <= 7 ? 'text-amber-600' : 'text-espresso'
+                        }`}>
+                          {rec.ends_at ? `${rec.remaining_days ?? 0}d` : '∞'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          {subOverview && (
+            <div className="flex items-center justify-between text-xs text-subtext">
+              <span>{subOverview.record_count || 0} cafe records · page {subOverview.page || 1} of {subOverview.pages || 1}</span>
+              <div className="flex gap-2">
+                <button type="button" disabled={(subOverview.page || 1) <= 1 || subLoading}
+                  onClick={() => { const next = Math.max(1, (subOverview.page || 1) - 1); setSubPage(next); loadSubData(subSearchQ, subPlanFilter, subStatusFilter, next); }}
+                  className="px-3 py-1.5 rounded-full border border-latte disabled:opacity-40">Previous</button>
+                <button type="button" disabled={(subOverview.page || 1) >= (subOverview.pages || 1) || subLoading}
+                  onClick={() => { const next = (subOverview.page || 1) + 1; setSubPage(next); loadSubData(subSearchQ, subPlanFilter, subStatusFilter, next); }}
+                  className="px-3 py-1.5 rounded-full border border-latte disabled:opacity-40">Next</button>
+              </div>
+            </div>
+          )}
+
+          {/* Subscription Requests */}
+          <div className="bg-white rounded-3xl p-5 border border-latte shadow-warm space-y-3">
+            <div className="flex items-center justify-between flex-wrap gap-3">
+              <h3 className="font-serif text-base font-bold text-espresso">Subscription Requests</h3>
+              <select
+                value={subReqFilter}
+                onChange={(e) => { setSubReqFilter(e.target.value); loadSubData(); }}
+                className="text-xs px-3 py-1.5 rounded-xl border border-latte bg-white text-espresso"
+              >
+                <option value="">All Statuses</option>
+                <option value="PENDING">Pending</option>
+                <option value="APPROVED">Approved</option>
+                <option value="REJECTED">Rejected</option>
+              </select>
+            </div>
+            {subRequests.length === 0 ? (
+              <p className="text-xs text-subtext py-4 text-center">No subscription requests.</p>
+            ) : (
+              <div className="divide-y divide-latte/50">
+                {subRequests.map((req: any) => (
+                  <div key={req.id} className="py-3.5 flex flex-col md:flex-row justify-between gap-3">
+                    <div className="space-y-1 text-xs">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <code className="font-mono font-bold text-caramel">{req.cafe_code || `#${req.cafe}`}</code>
+                        <strong className="text-espresso">{req.cafe_name}</strong>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          req.status === 'PENDING' ? 'bg-amber-100 text-amber-800' :
+                          req.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' :
+                          'bg-rose-100 text-rose-800'
+                        }`}>{req.status}</span>
+                        <span className="text-subtext capitalize">{req.request_type}</span>
+                      </div>
+                      <p className="text-subtext">Plan: <strong className="text-espresso">{req.plan_name}</strong> &bull; NPR {req.amount_npr} &bull; Ref: <code className="font-mono">{req.request_reference}</code></p>
+                      <p className="text-subtext">By: {req.owner_username} &bull; {new Date(req.created_at).toLocaleDateString()}</p>
+                      {req.rejection_reason && <p className="text-rose-700">Rejected: {req.rejection_reason}</p>}
+                    </div>
+                    {req.status === 'PENDING' && (
+                      <div className="flex items-center gap-2 self-start">
+                        <button
+                          onClick={() => handleReviewSubRequest(req.id, 'approve')}
+                          className="px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          onClick={() => handleReviewSubRequest(req.id, 'reject')}
+                          className="px-3 py-1.5 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Plan Catalog */}
+          <div className="bg-white rounded-3xl p-5 border border-latte shadow-warm space-y-3">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div>
+                <h3 className="font-serif text-base font-bold text-espresso">Plan Management</h3>
+                <p className="text-xs text-subtext">Configure NPR pricing, duration, feature copy, privileges, display order, and availability.</p>
+              </div>
+              <button type="button" onClick={handleCreateSubscriptionPlan}
+                className="px-4 py-2 rounded-full text-xs font-bold bg-caramel text-white hover:bg-caramel-600">
+                Create Plan
+              </button>
+            </div>
+            <div className="divide-y divide-latte/50">
+              {subPlans.map((plan: any) => (
+                <div key={plan.id} className="py-3 flex items-center justify-between gap-3 flex-wrap text-xs">
+                  <div>
+                    <strong className="text-espresso">{plan.name}</strong>
+                    <span className="ml-2 font-mono text-subtext">{plan.code}</span>
+                    <p className="text-subtext">NPR {plan.price} · {plan.duration_days} days · order {plan.display_order} · {plan.is_active ? 'Active' : 'Inactive'}</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => handleEditSubscriptionPlan(plan)} className="px-3 py-1.5 rounded-full border border-latte text-espresso">Edit</button>
+                    <button type="button" onClick={() => handleToggleSubscriptionPlan(plan)} className="px-3 py-1.5 rounded-full border border-latte text-espresso">{plan.is_active ? 'Deactivate' : 'Activate'}</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Manual Plan Assignment */}
+          <div className="bg-white rounded-3xl p-5 border border-latte shadow-warm space-y-4">
+            <div>
+              <h3 className="font-serif text-base font-bold text-espresso">Manual Plan Assignment</h3>
+              <p className="text-xs text-subtext">Assign and activate any plan for any cafe without requiring an owner request.</p>
+            </div>
+            {assignResult && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs">
+                <strong>Assigned:</strong> {assignResult.subscription?.plan?.name} to {assignResult.subscription?.cafe_code || assignResult.subscription?.cafe_name} &bull; Expires: {assignResult.subscription?.ends_at ? new Date(assignResult.subscription.ends_at).toLocaleDateString() : 'Never'}
+              </div>
+            )}
+            {assignError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{assignError}</span>
+              </div>
+            )}
+            <form onSubmit={handleAssignSubscription} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-espresso mb-1">Cafe ID (e.g. CK-000001)</label>
+                <input
+                  required
+                  type="text"
+                  value={assignCafeCode}
+                  onChange={(e) => setAssignCafeCode(e.target.value)}
+                  placeholder="CK-000001"
+                  className="w-full text-xs p-2.5 rounded-xl border border-latte bg-cream-50 text-espresso font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-espresso mb-1">Plan</label>
+                <select
+                  required
+                  value={assignPlanId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setAssignPlanId(nextId);
+                    const plan = subPlans.find((p: any) => p.id === Number(nextId));
+                    setAssignPrivileges({ ...(plan?.effective_privileges || {}) });
+                  }}
+                  className="w-full text-xs p-2.5 rounded-xl border border-latte bg-cream-50 text-espresso"
+                >
+                  <option value="">Select plan...</option>
+                  {subPlans.map((p: any) => (
+                    <option key={p.id} value={p.id}>{p.name} — NPR {p.price}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-espresso mb-1">Duration (days)</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={assignDays}
+                  onChange={(e) => setAssignDays(e.target.value)}
+                  className="w-full text-xs p-2.5 rounded-xl border border-latte bg-cream-50 text-espresso"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-espresso mb-1">Payment Reference</label>
+                <input
+                  type="text"
+                  value={assignPayRef}
+                  onChange={(e) => setAssignPayRef(e.target.value)}
+                  placeholder="Fonepay/eSewa ref..."
+                  className="w-full text-xs p-2.5 rounded-xl border border-latte bg-cream-50 text-espresso"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[10px] font-bold uppercase text-espresso mb-1">Notes</label>
+                <input
+                  type="text"
+                  value={assignNotes}
+                  onChange={(e) => setAssignNotes(e.target.value)}
+                  placeholder="Admin notes..."
+                  className="w-full text-xs p-2.5 rounded-xl border border-latte bg-cream-50 text-espresso"
+                />
+              </div>
+              {assignPlanId && (() => {
+                const selectedPlan = subPlans.find((p: any) => p.id === Number(assignPlanId));
+                const defaults = selectedPlan?.effective_privileges || {};
+                return Object.keys(defaults).length ? (
+                  <fieldset className="sm:col-span-3 rounded-xl border border-latte p-3">
+                    <legend className="px-1 text-[10px] font-bold uppercase text-espresso">Review & Customize Privileges</legend>
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                      {Object.keys(defaults).map((key) => (
+                        <label key={key} className="flex items-center gap-2 text-xs text-espresso">
+                          {typeof defaults[key] === 'boolean' ? (
+                            <input type="checkbox" checked={Boolean(assignPrivileges[key])}
+                              onChange={(e) => setAssignPrivileges((prev) => ({ ...prev, [key]: e.target.checked }))} />
+                          ) : (
+                            <input type="number" min="0" className="w-16 px-2 py-1 rounded border border-latte"
+                              value={Number(assignPrivileges[key] ?? defaults[key])}
+                              onChange={(e) => setAssignPrivileges((prev) => ({ ...prev, [key]: Number(e.target.value) }))} />
+                          )}
+                          <span>{key.replace(/_/g, ' ')}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                ) : null;
+              })()}
+              <div className="sm:col-span-3 flex justify-end">
+                <button
+                  type="submit"
+                  disabled={isAssigning}
+                  className="px-6 py-2.5 rounded-full text-xs font-bold bg-caramel text-white hover:bg-caramel-600 shadow-warm flex items-center gap-1.5"
+                >
+                  {isAssigning && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Assign & Activate</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Subscription Lifecycle Actions */}
+          <div className="bg-white rounded-3xl p-5 border border-latte shadow-warm space-y-4">
+            <div>
+              <h3 className="font-serif text-base font-bold text-espresso">Subscription Lifecycle Actions</h3>
+              <p className="text-xs text-subtext">Apply suspend, reactivate, cancel, renew, or revoke to an existing subscription by ID.</p>
+            </div>
+            <form onSubmit={handleSubscriptionAction} className="flex flex-wrap gap-3 items-end">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-espresso mb-1">Subscription ID</label>
+                <input
+                  required
+                  type="number"
+                  value={actionSubId}
+                  onChange={(e) => setActionSubId(e.target.value)}
+                  placeholder="e.g. 42"
+                  className="w-28 text-xs p-2.5 rounded-xl border border-latte bg-cream-50 text-espresso"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-espresso mb-1">Action</label>
+                <select
+                  value={actionType}
+                  onChange={(e) => setActionType(e.target.value)}
+                  className="text-xs p-2.5 rounded-xl border border-latte bg-cream-50 text-espresso"
+                >
+                  <option value="suspend">Suspend</option>
+                  <option value="reactivate">Reactivate</option>
+                  <option value="cancel">Cancel</option>
+                  <option value="renew">Renew</option>
+                  <option value="revoke_privileges">Revoke Privileges</option>
+                </select>
+              </div>
+              <div className="flex-1 min-w-[160px]">
+                <label className="block text-[10px] font-bold uppercase text-espresso mb-1">Reason</label>
+                <input
+                  type="text"
+                  value={actionReason}
+                  onChange={(e) => setActionReason(e.target.value)}
+                  placeholder="Reason..."
+                  className="w-full text-xs p-2.5 rounded-xl border border-latte bg-cream-50 text-espresso"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={isActioning}
+                className="px-5 py-2.5 rounded-full text-xs font-bold bg-espresso text-cream hover:bg-espresso-700 flex items-center gap-1.5"
+              >
+                {isActioning && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Apply Action</span>
+              </button>
+            </form>
+          </div>
+
+          {/* Subscription History */}
+          {subHistory.length > 0 && (
+            <div className="bg-white rounded-3xl p-5 border border-latte shadow-warm space-y-3">
+              <h3 className="font-serif text-base font-bold text-espresso">Subscription History</h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-cream-100 text-espresso font-bold uppercase border-b border-latte">
+                    <tr>
+                      <th className="p-2.5">Cafe ID</th>
+                      <th className="p-2.5">Action</th>
+                      <th className="p-2.5">From</th>
+                      <th className="p-2.5">To</th>
+                      <th className="p-2.5">Actor</th>
+                      <th className="p-2.5">Date</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-latte/50">
+                    {subHistory.slice(0, 50).map((h: any) => (
+                      <tr key={h.id} className="hover:bg-cream-50/50">
+                        <td className="p-2.5 font-mono font-bold text-caramel">{h.cafe_code || `#${h.cafe}`}</td>
+                        <td className="p-2.5 font-semibold text-espresso capitalize">{h.action.replace(/_/g, ' ')}</td>
+                        <td className="p-2.5 text-subtext">{h.from_plan_code || '—'}</td>
+                        <td className="p-2.5 text-caramel font-semibold">{h.to_plan_code || '—'}</td>
+                        <td className="p-2.5 text-subtext">{h.actor_username || 'system'}</td>
+                        <td className="p-2.5 text-subtext">{new Date(h.created_at).toLocaleDateString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>
