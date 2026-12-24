@@ -44,7 +44,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DEBUG: "False"
           DJANGO_SETTINGS_MODULE: "cafekhoj.settings"
-          SECRET_KEY: ${{ secrets.SECRET_KEY || 'production-migration-runner-guard-key-cafekhoj' }}
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
           ALLOWED_HOSTS: "localhost,127.0.0.1,testserver,cafekhoj-api.onrender.com"
         run: |
           if [ -z "$DATABASE_URL" ]; then
@@ -60,7 +60,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DEBUG: "False"
           DJANGO_SETTINGS_MODULE: "cafekhoj.settings"
-          SECRET_KEY: ${{ secrets.SECRET_KEY || 'production-migration-runner-guard-key-cafekhoj' }}
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
           ALLOWED_HOSTS: "localhost,127.0.0.1,testserver,cafekhoj-api.onrender.com"
         run: |
           echo "Applying pending migrations to target PostgreSQL database..."
@@ -72,7 +72,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DEBUG: "False"
           DJANGO_SETTINGS_MODULE: "cafekhoj.settings"
-          SECRET_KEY: ${{ secrets.SECRET_KEY || 'production-migration-runner-guard-key-cafekhoj' }}
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
           ALLOWED_HOSTS: "localhost,127.0.0.1,testserver,cafekhoj-api.onrender.com"
         run: |
           echo "Recording migration status..."
@@ -84,7 +84,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DEBUG: "False"
           DJANGO_SETTINGS_MODULE: "cafekhoj.settings"
-          SECRET_KEY: ${{ secrets.SECRET_KEY || 'production-migration-runner-guard-key-cafekhoj' }}
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
           ALLOWED_HOSTS: "localhost,127.0.0.1,testserver,cafekhoj-api.onrender.com"
         run: |
           python manage.py verify_database
