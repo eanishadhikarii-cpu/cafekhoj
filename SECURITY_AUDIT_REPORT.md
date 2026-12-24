@@ -4,9 +4,10 @@
 
 This report reflects the verified state of **CafeKhoj** on branch `security/staging-hardening-2026-12-24` (PR #1).
 
-- **Backend Security & Functional Tests:** **114 / 114 PASS** (`python backend/manage.py test tests`).
-- **Django System & Deploy Checks:** `manage.py check` (**0 issues**), `manage.py check --deploy` (**0 errors**; 1 intentional `security.W021` warning for `SECURE_HSTS_PRELOAD=False`).
+- **Backend Security & Functional Tests:** **119 / 119 PASS** (`python backend/manage.py test tests`).
+- **Django System & Deploy Checks:** `manage.py check` (**0 issues**), `manage.py makemigrations --check --dry-run` (**No changes detected**), `manage.py check --deploy` (**0 errors**; 1 intentional `security.W021` warning for `SECURE_HSTS_PRELOAD=False`).
 - **Frontend Dependencies & Build:** `npm ci` + `npm audit` (**0 vulnerabilities** across 220 packages; `npm audit --json` reports `0` info/low/moderate/high/critical), `npx tsc --noEmit` (**PASS**), `npm run build` with Vite 8.4.5 (**PASS**).
+- **Frontend Hardening Added:** React `ErrorBoundary` wrapping `<Routes>`, `?redirect=` open-redirect sanitization on `LoginPage`, and `!isBusiness` route guard on `BusinessDashboardPage`.
 - **Python Dependency Audit (`pip-audit`):** **1 UNRESOLVED UPSTREAM ADVISORY** — `pillow 13.0.0` (`CVE-2026-137940`). GitHub Advisory Database currently lists no patched PyPI release. This is intentionally not suppressed in CI.
 
 ---

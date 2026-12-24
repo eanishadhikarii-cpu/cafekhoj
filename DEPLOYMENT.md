@@ -353,3 +353,16 @@ Email verification uses single-use, 6-digit cryptographic OTPs with a 5-minute e
 Cafe listings display authentic Google Maps ratings (`google_rating`, `google_user_ratings_total`, `google_maps_url`). Operators and admins cannot manually edit or fabricate these numbers.
 * To enable live synchronization, configure `GOOGLE_PLACES_API_KEY` in Render environment variables.
 * If unconfigured or external API is temporarily unreachable, the frontend gracefully displays **"Rating unavailable"** without throwing errors or breaking cafe page rendering.
+
+---
+
+## 11. Security Hardening, Redis & Rollback Notes
+
+### 11.1 Additional Production Environment Variables (Render)
+* `REDIS_URL`: Connection string for `cafekhoj-redis` (enables shared multi-worker rate limiting and lockouts; 3-second socket timeouts configured).
+* `CSRF_TRUSTED_ORIGINS`: `https://cafekhoj.vercel.app,https://cafekhoj-api.onrender.com`
+* `JWT_COOKIE_SECURE=True`, `JWT_COOKIE_SAMESITE=None`, `CSRF_COOKIE_SAMESITE=None` (for cross-origin Vercel → Render `HttpOnly` cookie sessions).
+
+### 11.2 Pre-Release Migrations (`token_blacklist`) & Rollback
+* Take a Supabase backup before running `python manage.py migrate --noinput` to create `token_blacklist_outstandingtoken` and `token_blacklist_blacklistedtoken`.
+* **Rollback:** In Render Dashboard, redeploy the previous known-good release commit if an application regression occurs; `token_blacklist` tables are additive and non-destructive to existing data.
