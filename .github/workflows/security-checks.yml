@@ -44,6 +44,13 @@ jobs:
           DJANGO_SETTINGS_MODULE: "cafekhoj.settings"
         run: python manage.py check
 
+      - name: Verify Migration Consistency
+        working-directory: backend
+        env:
+          DEBUG: "True"
+          DJANGO_SETTINGS_MODULE: "cafekhoj.settings"
+        run: python manage.py makemigrations --check --dry-run
+
       - name: Run Django Security Deployment Checks
         working-directory: backend
         env:

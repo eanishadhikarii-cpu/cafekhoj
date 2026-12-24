@@ -301,6 +301,10 @@ if REDIS_URL and not IS_TESTING:
         'default': {
             'BACKEND': 'django.core.cache.backends.redis.RedisCache',
             'LOCATION': REDIS_URL,
+            'OPTIONS': {
+                'socket_connect_timeout': 3,
+                'socket_timeout': 3,
+            },
         }
     }
 else:
