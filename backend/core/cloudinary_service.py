@@ -13,6 +13,17 @@ logger = logging.getLogger(__name__)
 ALLOWED_IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp'}
 ALLOWED_IMAGE_MIME_TYPES = {'image/jpeg', 'image/png', 'image/webp'}
 ALLOWED_PILLOW_FORMATS = {'JPEG', 'PNG', 'WEBP'}
+EXTENSION_TO_FORMAT = {
+    '.jpg': 'JPEG',
+    '.jpeg': 'JPEG',
+    '.png': 'PNG',
+    '.webp': 'WEBP',
+}
+MIME_TO_FORMAT = {
+    'image/jpeg': 'JPEG',
+    'image/png': 'PNG',
+    'image/webp': 'WEBP',
+}
 # Pillow's warning threshold is converted to an exception during validation below.
 # This is intentionally process-wide as a defensive default for any Pillow caller.
 MAX_IMAGE_PIXELS = 25_000_000
@@ -118,6 +129,10 @@ def validate_image_file(uploaded_file) -> bytes:
                     raise ImageValidationError(
                         "Invalid image binary format. Allowed formats: JPEG, PNG, WEBP."
                     )
+                if image_format != EXTENSION_TO_FORMAT.get(ext):
+                    raise ImageValidationError("Image content does not match its filename extension.")
+                if content_type and image_format != MIME_TO_FORMAT.get(content_type):
+                    raise ImageValidationError("Image content does not match its declared MIME type.")
                 width, height = img.size
                 if width <= 0 or height <= 0 or width * height > MAX_IMAGE_PIXELS:
                     raise ImageValidationError("Image dimensions exceed safe limits.")
