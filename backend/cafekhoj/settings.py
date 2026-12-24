@@ -98,11 +98,9 @@ except ImportError:
 MIDDLEWARE = [
     # CorsMiddleware must be before any middleware that generates responses.
     'corsheaders.middleware.CorsMiddleware',
-    # SecurityMiddleware must be second; WhiteNoise is inserted directly after it.
+    # SecurityMiddleware must be second; WhiteNoise is inserted after it when staticfiles/ exists or in prod.
     'django.middleware.security.SecurityMiddleware',
 ]
-if HAS_WHITENOISE:
-    MIDDLEWARE.append('whitenoise.middleware.WhiteNoiseMiddleware')
 
 MIDDLEWARE.extend([
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -345,9 +343,8 @@ USE_TZ = True
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
-# WhiteNoise compressed manifest storage for production.
-# Falls back gracefully when WhiteNoise is not installed or in local dev.
-if HAS_WHITENOISE:
+if HAS_WHITENOISE and not IS_TESTING and (not DEBUG or STATIC_ROOT.exists()):
+    MIDDLEWARE.insert(2, 'whitenoise.middleware.WhiteNoiseMiddleware')
     STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
 
 MEDIA_URL = '/media/'
