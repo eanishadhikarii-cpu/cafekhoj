@@ -231,3 +231,70 @@ class SubscriptionLifecycleTests(APITestCase):
         self.assertEqual(send_mail.call_count, 1)
         self.assertTrue(notification.email_sent)
         self.assertEqual(notification.email_attempts, 2)
+
+    def test_admin_subscription_action_validates_duration_and_override_keys(self):
+        self.client.force_authenticate(user=self.admin)
+        sub = assign_and_activate_subscription(
+            cafe=self.cafe, plan=self.featured_plan, admin_user=self.admin, duration_days=30
+        )
+
+        for action in ('extend', 'renew'):
+            res = self.client.post(
+                f'/api/v1/admin-api/subscriptions/{sub.id}/action/',
+                {'action': action, 'duration_days': -5},
+                format='json',
+            )
+            self.assertEqual(res.status_code, 400)
+
+        sub.status = 'suspended'
+        sub.is_active = False
+        sub.ends_at = timezone.now() - timedelta(days=1)
+        sub.save(update_fields=['status', 'is_active', 'ends_at'])
+        res_reactivate = self.client.post(
+            f'/api/v1/admin-api/subscriptions/{sub.id}/action/',
+            {'action': 'reactivate', 'duration_days': -5},
+            format='json',
+        )
+        self.assertEqual(res_reactivate.status_code, 400)
+
+        res_upgrade = self.client.post(
+            f'/api/v1/admin-api/subscriptions/{sub.id}/action/',
+            {'action': 'upgrade', 'plan_id': self.premium_plan.id, 'duration_days': 99999},
+            format='json',
+        )
+        self.assertEqual(res_upgrade.status_code, 400)
+
+        res_override = self.client.post(
+            f'/api/v1/admin-api/subscriptions/{sub.id}/action/',
+            {
+                'action': 'customize_privileges',
+                'privilege_overrides': {'menu_editor': True, 'malicious_key': True},
+            },
+            format='json',
+        )
+        self.assertEqual(res_override.status_code, 200)
+        sub.refresh_from_db()
+        self.assertEqual(sub.privilege_overrides, {'menu_editor': True})
+
+    def test_email_helpers_escape_html_names(self):
+        from django.core import mail
+        from core.email import send_otp_verification_email, send_password_reset_email
+
+        mail.outbox.clear()
+        self.assertTrue(
+            send_otp_verification_email(
+                email='escape@test.np', otp_code='123456', first_name='<script>alert(1)</script>'
+            )
+        )
+        self.assertTrue(
+            send_password_reset_email(
+                recipient_email='escape@test.np', otp_code='654321', recipient_name='<b>Owner</b>'
+            )
+        )
+        self.assertEqual(len(mail.outbox), 2)
+        otp_html = mail.outbox[0].alternatives[0][0]
+        reset_html = mail.outbox[1].alternatives[0][0]
+        self.assertNotIn('<script>alert(1)</script>', otp_html)
+        self.assertIn('&lt;script&gt;alert(1)&lt;/script&gt;', otp_html)
+        self.assertNotIn('<b>Owner</b>', reset_html)
+        self.assertIn('&lt;b&gt;Owner&lt;/b&gt;', reset_html)

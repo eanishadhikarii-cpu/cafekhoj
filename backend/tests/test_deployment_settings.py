@@ -1,7 +1,7 @@
 from pathlib import Path
 from unittest import TestCase
 import urllib.parse
-from cafekhoj.settings import configure_database
+from cafekhoj.settings import _DEFAULT_ALLOWED_HOSTS, _default_origins, configure_database
 
 
 class DeploymentDatabaseConfigTests(TestCase):
@@ -12,6 +12,13 @@ class DeploymentDatabaseConfigTests(TestCase):
 
     def setUp(self):
         self.dummy_base_dir = Path(__file__).resolve().parent.parent
+
+    def test_production_defaults_exclude_development_origins_and_wildcard_render_hosts(self):
+        self.assertNotIn('.onrender.com', _DEFAULT_ALLOWED_HOSTS)
+        self.assertNotIn('http://localhost:5173', _default_origins(debug=False))
+        self.assertNotIn('http://127.0.0.1:5173', _default_origins(debug=False))
+        self.assertNotIn('http://localhost:5173', _default_origins(debug=False, include_api=True))
+        self.assertIn('http://localhost:5173', _default_origins(debug=True))
 
     def test_postgres_url_parsing(self):
         """Verifies postgres URL parsing with percent-encoded credentials."""

@@ -20,6 +20,7 @@ from .serializers import (
     SubscriptionPlanSerializer, SubscriptionRequestSerializer, SubscriptionSerializer,
 )
 from .entitlements import (
+    PRIVILEGE_KEYS,
     assign_and_activate_subscription,
     create_notification,
     get_cafe_entitlements,
@@ -140,12 +141,11 @@ class PromotionListCreateView(generics.ListCreateAPIView):
         if not self.request.user.is_platform_admin():
             if not BusinessMembership.objects.filter(cafe=cafe, user=self.request.user).exists():
                 raise PermissionDenied("You do not manage this cafe.")
-            if Subscription.objects.filter(cafe=cafe).exists() or serializer.validated_data.get('is_sponsored'):
-                privs = get_cafe_entitlements(cafe.id)['privileges']
-                if not privs.get('promotional_banner'):
-                    raise PermissionDenied("Promotional campaigns require an active promotional banner privilege.")
-                if serializer.validated_data.get('is_sponsored') and not privs.get('homepage_promotion'):
-                    raise PermissionDenied("Homepage sponsored promotions require the homepage promotion privilege.")
+            privs = get_cafe_entitlements(cafe.id)['privileges']
+            if not privs.get('promotional_banner'):
+                raise PermissionDenied("Promotional campaigns require an active promotional banner privilege.")
+            if serializer.validated_data.get('is_sponsored') and not privs.get('homepage_promotion'):
+                raise PermissionDenied("Homepage sponsored promotions require the homepage promotion privilege.")
         serializer.save()
 
 
@@ -171,12 +171,11 @@ class PromotionDetailView(generics.RetrieveUpdateDestroyAPIView):
             target_cafe = serializer.validated_data.get('cafe')
             if target_cafe is not None and target_cafe.id != promo.cafe_id:
                 raise PermissionDenied("Cafe ownership cannot be changed on a promotion.")
-            if Subscription.objects.filter(cafe=promo.cafe).exists() or serializer.validated_data.get('is_sponsored'):
-                privs = get_cafe_entitlements(promo.cafe_id)['privileges']
-                if not privs.get('promotional_banner'):
-                    raise PermissionDenied("Promotional campaigns require an active promotional banner privilege.")
-                if serializer.validated_data.get('is_sponsored') and not privs.get('homepage_promotion'):
-                    raise PermissionDenied("Homepage sponsored promotions require the homepage promotion privilege.")
+            privs = get_cafe_entitlements(promo.cafe_id)['privileges']
+            if not privs.get('promotional_banner'):
+                raise PermissionDenied("Promotional campaigns require an active promotional banner privilege.")
+            if serializer.validated_data.get('is_sponsored', promo.is_sponsored) and not privs.get('homepage_promotion'):
+                raise PermissionDenied("Homepage sponsored promotions require the homepage promotion privilege.")
         serializer.save()
 
     def perform_destroy(self, instance):
@@ -821,11 +820,18 @@ class AdminSubscriptionActionView(views.APIView):
 
         if action in ('upgrade', 'downgrade'):
             new_plan = get_object_or_404(SubscriptionPlan, pk=request.data.get('plan_id'))
+            try:
+                duration_days = _parse_duration_days(
+                    request.data.get('duration_days'),
+                    default_days=int(new_plan.duration_days or 30),
+                )
+            except (TypeError, ValueError) as exc:
+                return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
             new_sub = assign_and_activate_subscription(
                 cafe=sub.cafe,
                 plan=new_plan,
                 admin_user=request.user,
-                duration_days=request.data.get('duration_days'),
+                duration_days=duration_days,
                 privilege_overrides=request.data.get('privilege_overrides'),
                 payment_reference=request.data.get('payment_reference', ''),
                 notes=request.data.get('notes', ''),
@@ -837,12 +843,13 @@ class AdminSubscriptionActionView(views.APIView):
             overrides = request.data.get('privilege_overrides') or {}
             if not isinstance(overrides, dict):
                 return Response({'error': 'privilege_overrides must be an object.'}, status=status.HTTP_400_BAD_REQUEST)
-            sub.privilege_overrides = overrides
+            clean_overrides = {k: v for k, v in overrides.items() if k in PRIVILEGE_KEYS}
+            sub.privilege_overrides = clean_overrides
             sub.save(update_fields=['privilege_overrides', 'updated_at'])
             record_subscription_history(
                 cafe=sub.cafe, subscription=sub, actor=request.user,
                 action='privileges_updated', from_plan_code=sub.plan.code, to_plan_code=sub.plan.code,
-                details={'overrides': overrides},
+                details={'overrides': clean_overrides},
             )
             notify_cafe_owners(
                 sub.cafe, notification_type='privileges_updated',
@@ -853,7 +860,13 @@ class AdminSubscriptionActionView(views.APIView):
             return Response(SubscriptionSerializer(sub).data)
 
         if action in ('extend', 'renew'):
-            days = int(request.data.get('duration_days') or sub.duration_days or sub.plan.duration_days or 30)
+            try:
+                days = _parse_duration_days(
+                    request.data.get('duration_days'),
+                    default_days=int(sub.duration_days or sub.plan.duration_days or 30),
+                )
+            except (TypeError, ValueError) as exc:
+                return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
             base_dt = sub.ends_at if (sub.ends_at and sub.ends_at > now) else now
             sub.ends_at = base_dt + timedelta(days=days)
             sub.status = 'active'
@@ -895,7 +908,13 @@ class AdminSubscriptionActionView(views.APIView):
 
         if action == 'reactivate':
             if sub.ends_at and sub.ends_at <= now:
-                days = int(request.data.get('duration_days') or sub.duration_days or 30)
+                try:
+                    days = _parse_duration_days(
+                        request.data.get('duration_days'),
+                        default_days=int(sub.duration_days or 30),
+                    )
+                except (TypeError, ValueError) as exc:
+                    return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
                 sub.ends_at = now + timedelta(days=days)
             sub.status = 'active'
             sub.is_active = True
@@ -958,7 +977,7 @@ class AdminSubscriptionRequestReviewView(views.APIView):
     def post(self, request, pk):
         with transaction.atomic():
             sub_req = get_object_or_404(
-                SubscriptionRequest.objects.select_for_update().select_related('cafe', 'plan', 'requested_by', 'target_subscription'),
+                SubscriptionRequest.objects.select_for_update(of=('self',)).select_related('cafe', 'plan', 'requested_by', 'target_subscription'),
                 pk=pk,
             )
             if sub_req.status != 'PENDING':
@@ -1031,6 +1050,9 @@ class AdminSubscriptionRequestReviewView(views.APIView):
             sub_req.status = 'APPROVED'
             sub_req.save()
             overrides = request.data.get('privilege_overrides') or {}
+            if not isinstance(overrides, dict):
+                return Response({'error': 'privilege_overrides must be an object.'}, status=status.HTTP_400_BAD_REQUEST)
+            clean_overrides = {k: v for k, v in overrides.items() if k in PRIVILEGE_KEYS}
             pay_ref = (request.data.get('payment_reference') or sub_req.payment_reference or sub_req.request_reference).strip()
 
             if sub_req.request_type == 'renewal' and sub_req.target_subscription and sub_req.target_subscription.plan_id == assign_plan.id:
@@ -1043,8 +1065,8 @@ class AdminSubscriptionRequestReviewView(views.APIView):
                 target.status = 'active'
                 target.is_active = True
                 target.cancel_at_period_end = False
-                if overrides:
-                    target.privilege_overrides = overrides
+                if clean_overrides:
+                    target.privilege_overrides = clean_overrides
                 target.save()
                 result_sub = target
                 record_subscription_history(

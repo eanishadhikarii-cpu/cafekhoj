@@ -1,6 +1,7 @@
+import ipaddress
 from unittest.mock import patch
 from django.core.cache import cache
-from django.test import TestCase, override_settings
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -8,6 +9,7 @@ from rest_framework.test import APIClient
 from business.models import BusinessMembership, SubscriptionPayment, SubscriptionPlan
 from cafes.models import Cafe
 from core.models import Location, PlatformAdministrator, User
+from core.throttling import CafeKhojScopedRateThrottle, get_client_ip
 from reviews.models import Review
 
 
@@ -89,14 +91,52 @@ class SecondRoundPenetrationTests(TestCase):
         )
         self.assertEqual(with_csrf.status_code, status.HTTP_200_OK)
 
-    def test_redis_cache_outage_does_not_crash_login(self):
+    def test_redis_cache_outage_fails_closed_for_login_throttle(self):
         with patch('core.throttling.cache.get', side_effect=ConnectionError('Redis down')), \
              patch('core.throttling.cache.set', side_effect=ConnectionError('Redis down')):
             res = self.client.post(
                 reverse('auth-login'),
                 {'username': 'p2cust@cafekhoj.np', 'password': 'Password123!'},
             )
-            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            self.assertEqual(res.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+    def test_client_ip_ignores_spoofed_x_forwarded_for(self):
+        request = RequestFactory().get(
+            '/',
+            HTTP_X_FORWARDED_FOR='198.51.100.200, 198.51.100.201',
+            HTTP_CF_CONNECTING_IP='203.0.113.42',
+        )
+        request.META['REMOTE_ADDR'] = '10.0.0.12'
+
+        # Header presence alone must not establish proxy trust.
+        with override_settings(TRUSTED_PROXY_CIDRS=[]):
+            self.assertEqual(get_client_ip(request), '10.0.0.12')
+            self.assertEqual(CafeKhojScopedRateThrottle().get_ident(request), '10.0.0.12')
+
+        with override_settings(TRUSTED_PROXY_CIDRS=[ipaddress.ip_network('10.0.0.0/8')]):
+            self.assertEqual(get_client_ip(request), '203.0.113.42')
+            self.assertEqual(CafeKhojScopedRateThrottle().get_ident(request), '203.0.113.42')
+
+        request.META['REMOTE_ADDR'] = '198.51.100.20'
+        self.assertEqual(get_client_ip(request), '198.51.100.20')
+
+        request.META['REMOTE_ADDR'] = '10.0.0.12'
+        request.META['HTTP_CF_CONNECTING_IP'] = 'not-an-ip'
+        with override_settings(TRUSTED_PROXY_CIDRS=[ipaddress.ip_network('10.0.0.0/8')]):
+            self.assertEqual(get_client_ip(request), '10.0.0.12')
+
+        request.META['HTTP_CF_CONNECTING_IP'] = '203.0.113.42, 203.0.113.43'
+        with override_settings(TRUSTED_PROXY_CIDRS=[ipaddress.ip_network('10.0.0.0/8')]):
+            self.assertEqual(get_client_ip(request), '10.0.0.12')
+
+        request.META['REMOTE_ADDR'] = '2001:db8:1::12'
+        request.META['HTTP_CF_CONNECTING_IP'] = '2001:db8:2::42'
+        with override_settings(TRUSTED_PROXY_CIDRS=[ipaddress.ip_network('2001:db8:1::/48')]):
+            self.assertEqual(get_client_ip(request), '2001:db8:2::42')
+
+        request.META['REMOTE_ADDR'] = '2001:db8:2::12'
+        with override_settings(TRUSTED_PROXY_CIDRS=[ipaddress.ip_network('2001:db8:1::/48')]):
+            self.assertEqual(get_client_ip(request), '2001:db8:2::12')
 
     def test_cafe_photo_and_website_reject_javascript_urls(self):
         self.client.force_authenticate(user=self.owner)

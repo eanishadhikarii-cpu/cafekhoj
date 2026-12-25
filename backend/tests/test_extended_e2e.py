@@ -1,6 +1,8 @@
 import os
+from datetime import timedelta
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework import status
 from core.models import User, Location, AnalyticsEvent, AuditLog
@@ -131,8 +133,18 @@ class ExtendedE2ETests(TestCase):
         self.assertTrue(ReviewResponse.objects.filter(review_id=rev_id).exists())
 
     def test_promotion_create_and_security(self):
-        """Tests business promotion creation and owner validation."""
+        """Tests business promotion creation requires promotional_banner entitlement."""
         self.client.force_authenticate(user=self.owner)
+        now = timezone.now()
+        Subscription.objects.create(
+            cafe=self.cafe,
+            plan=self.plan,
+            status='active',
+            is_active=True,
+            started_at=now - timedelta(days=1),
+            ends_at=now + timedelta(days=29),
+            privileges_snapshot={'promotional_banner': True, 'homepage_promotion': False},
+        )
         res = self.client.post(reverse('business-promotions'), {
             'cafe': self.cafe.id,
             'title': 'Morning Espresso 20% Off',

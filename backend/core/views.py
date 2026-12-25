@@ -18,6 +18,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from .throttling import (
     CafeKhojScopedRateThrottle,
     clear_login_failures,
+    get_client_ip,
     get_login_lockout_remaining,
     record_login_failure,
 )
@@ -46,13 +47,6 @@ from .cloudinary_service import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def get_client_ip(request):
-    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-    if x_forwarded_for:
-        return x_forwarded_for.split(',')[0].strip()
-    return request.META.get('REMOTE_ADDR', '')
 
 
 def get_device_identifier(request):

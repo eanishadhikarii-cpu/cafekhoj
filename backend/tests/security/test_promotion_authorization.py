@@ -106,3 +106,111 @@ class PromotionAuthorizationTests(TestCase):
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         items = res.data['results'] if isinstance(res.data, dict) and 'results' in res.data else res.data
         self.assertGreaterEqual(len(items), 2)
+
+    def _promo_payload(self, cafe_id, title='Promo Test', is_sponsored=False):
+        now = timezone.now()
+        return {
+            'cafe': cafe_id,
+            'title': title,
+            'description': 'Entitlement verification promo',
+            'start_at': now.isoformat(),
+            'end_at': (now + timedelta(days=5)).isoformat(),
+            'is_sponsored': is_sponsored,
+        }
+
+    def test_cafe_with_no_subscription_cannot_create_or_update_promotion(self):
+        self.client.force_authenticate(user=self.op_a)
+        res = self.client.post(reverse('business-promotions'), self._promo_payload(self.cafe_a.id))
+        self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Updating existing draft promo without entitlement must also be rejected
+        self.client.force_authenticate(user=self.op_b)
+        patch_res = self.client.patch(
+            reverse('business-promotion-detail', kwargs={'pk': self.promo_b_draft.id}),
+            {'title': 'Updated without plan'},
+        )
+        self.assertEqual(patch_res.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_promotion_entitlement_matrix_by_plan_and_status(self):
+        now = timezone.now()
+        free_plan = SubscriptionPlan.objects.create(name='Free Explorer', code='free', price=0, duration_days=0)
+        featured_plan = SubscriptionPlan.objects.create(name='Featured Showcase', code='featured', price=500, duration_days=30)
+        premium_plan = SubscriptionPlan.objects.create(name='Premium Business', code='premium', price=1000, duration_days=30)
+        bplus_plan = SubscriptionPlan.objects.create(name='Business Plus', code='business_plus', price=2000, duration_days=30)
+
+        self.client.force_authenticate(user=self.op_a)
+
+        # Free Explorer -> 403
+        sub = Subscription.objects.create(
+            cafe=self.cafe_a, plan=free_plan, status='active', is_active=True,
+            started_at=now - timedelta(days=1), ends_at=None,
+        )
+        self.assertEqual(
+            self.client.post(reverse('business-promotions'), self._promo_payload(self.cafe_a.id, 'Free Promo')).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Featured Showcase -> 403
+        sub.plan = featured_plan
+        sub.ends_at = now + timedelta(days=20)
+        sub.save()
+        self.assertEqual(
+            self.client.post(reverse('business-promotions'), self._promo_payload(self.cafe_a.id, 'Featured Promo')).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Premium Business -> non-sponsored 201, sponsored 403
+        sub.plan = premium_plan
+        sub.save()
+        self.assertEqual(
+            self.client.post(reverse('business-promotions'), self._promo_payload(self.cafe_a.id, 'Premium Promo', False)).status_code,
+            status.HTTP_201_CREATED,
+        )
+        self.assertEqual(
+            self.client.post(reverse('business-promotions'), self._promo_payload(self.cafe_a.id, 'Premium Sponsored', True)).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Business Plus -> non-sponsored 201, sponsored 201
+        sub.plan = bplus_plan
+        sub.save()
+        self.assertEqual(
+            self.client.post(reverse('business-promotions'), self._promo_payload(self.cafe_a.id, 'BPlus Promo', False)).status_code,
+            status.HTTP_201_CREATED,
+        )
+        self.assertEqual(
+            self.client.post(reverse('business-promotions'), self._promo_payload(self.cafe_a.id, 'BPlus Sponsored', True)).status_code,
+            status.HTTP_201_CREATED,
+        )
+
+        # Expired subscription -> 403
+        sub.ends_at = now - timedelta(seconds=1)
+        sub.save()
+        self.assertEqual(
+            self.client.post(reverse('business-promotions'), self._promo_payload(self.cafe_a.id, 'Expired Promo')).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Suspended subscription -> 403
+        sub.ends_at = now + timedelta(days=20)
+        sub.status = 'suspended'
+        sub.is_active = False
+        sub.save()
+        self.assertEqual(
+            self.client.post(reverse('business-promotions'), self._promo_payload(self.cafe_a.id, 'Suspended Promo')).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Unauthorized owner trying to create on another cafe -> 403
+        self.client.force_authenticate(user=self.op_b)
+        self.assertEqual(
+            self.client.post(reverse('business-promotions'), self._promo_payload(self.cafe_a.id, 'Wrong Owner')).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Admin can always create sponsored promotion -> 201
+        self.client.force_authenticate(user=self.admin)
+        self.assertEqual(
+            self.client.post(reverse('business-promotions'), self._promo_payload(self.cafe_a.id, 'Admin Sponsored', True)).status_code,
+            status.HTTP_201_CREATED,
+        )

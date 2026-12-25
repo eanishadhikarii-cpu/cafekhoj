@@ -1,4 +1,5 @@
 import os
+import ipaddress
 import secrets
 import sys
 from pathlib import Path
@@ -50,11 +51,12 @@ elif not SECRET_KEY or _is_placeholder_secret(SECRET_KEY):
     # Ephemeral runtime key for local dev/testing/collectstatic when no .env key is provided.
     SECRET_KEY = secrets.token_urlsafe(50)
 
+_DEFAULT_ALLOWED_HOSTS = ['localhost', '127.0.0.1', 'testserver', 'cafekhoj-api.onrender.com']
 ALLOWED_HOSTS = [
     host.strip()
     for host in os.getenv(
         'ALLOWED_HOSTS',
-        'localhost,127.0.0.1,testserver,cafekhoj-api.onrender.com,.onrender.com',
+        ','.join(_DEFAULT_ALLOWED_HOSTS),
     ).split(',')
     if host.strip()
 ]
@@ -294,14 +296,30 @@ AUTH_USER_MODEL = 'core.User'
 # CACHE (Shared Redis in production when REDIS_URL is set, LocMemCache in dev/test)
 # ---------------------------------------------------------------------------
 REDIS_URL = os.getenv('REDIS_URL', '').strip()
+REDIS_SOCKET_CONNECT_TIMEOUT = float(os.getenv('REDIS_SOCKET_CONNECT_TIMEOUT', '2'))
+REDIS_SOCKET_TIMEOUT = float(os.getenv('REDIS_SOCKET_TIMEOUT', '2'))
+REDIS_HEALTH_CHECK_INTERVAL = int(os.getenv('REDIS_HEALTH_CHECK_INTERVAL', '30'))
+REDIS_MAX_CONNECTIONS = int(os.getenv('REDIS_MAX_CONNECTIONS', '20'))
+RATE_LIMIT_KEY_PREFIX = os.getenv('RATE_LIMIT_KEY_PREFIX', 'cafekhoj:rl').strip() or 'cafekhoj:rl'
+# Separate override used by isolated Redis integration tests; leave empty in production
+# so REDIS_URL is reused.
+RATE_LIMIT_REDIS_URL = ''
+# Non-sensitive scopes (analytics, search, helpful) also fail closed by default.
+# Set to True only if availability on non-sensitive routes outweighs strict limiting during Redis outages.
+THROTTLE_FAIL_OPEN_NON_SENSITIVE = os.getenv('THROTTLE_FAIL_OPEN_NON_SENSITIVE', 'False').lower() in ('true', '1', 't')
+THROTTLE_FAIL_CLOSED_WAIT_SECONDS = int(os.getenv('THROTTLE_FAIL_CLOSED_WAIT_SECONDS', '60'))
+# Optional burst limits checked atomically alongside DEFAULT_THROTTLE_RATES (sustained).
+# Example: {'login': '3/10s', 'upload': '5/10s'}
+THROTTLE_BURST_RATES = {}
+
 if REDIS_URL and not IS_TESTING:
     CACHES = {
         'default': {
             'BACKEND': 'django.core.cache.backends.redis.RedisCache',
             'LOCATION': REDIS_URL,
             'OPTIONS': {
-                'socket_connect_timeout': 3,
-                'socket_timeout': 3,
+                'socket_connect_timeout': REDIS_SOCKET_CONNECT_TIMEOUT,
+                'socket_timeout': REDIS_SOCKET_TIMEOUT,
             },
         }
     }
@@ -416,11 +434,22 @@ JWT_COOKIE_SAMESITE = os.getenv('JWT_COOKIE_SAMESITE', 'None' if (not DEBUG and 
 # only the explicitly listed origins in CORS_ALLOWED_ORIGINS are permitted.
 CORS_ALLOW_ALL_ORIGINS = DEBUG
 
+
+def _default_origins(debug: bool, include_api: bool = False) -> list[str]:
+    origins = ['https://cafekhoj.vercel.app']
+    if include_api:
+        origins.append('https://cafekhoj-api.onrender.com')
+    if debug:
+        origins.extend(['http://localhost:5173', 'http://127.0.0.1:5173'])
+        if not include_api:
+            origins.extend(['http://localhost:3000', 'http://127.0.0.1:3000'])
+    return origins
+
 CORS_ALLOWED_ORIGINS = [
     origin.strip().rstrip('/')
     for origin in os.getenv(
         'CORS_ALLOWED_ORIGINS',
-        'https://cafekhoj.vercel.app,http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000',
+        ','.join(_default_origins(DEBUG)),
     ).split(',')
     if origin.strip()
 ]
@@ -457,7 +486,7 @@ CSRF_TRUSTED_ORIGINS = [
     origin.strip().rstrip('/')
     for origin in os.getenv(
         'CSRF_TRUSTED_ORIGINS',
-        'https://cafekhoj.vercel.app,https://cafekhoj-api.onrender.com,http://localhost:5173,http://127.0.0.1:5173',
+        ','.join(_default_origins(DEBUG, include_api=True)),
     ).split(',')
     if origin.strip()
 ]
@@ -471,6 +500,17 @@ CSRF_TRUSTED_ORIGINS = [
 _DEFAULT_PROD_SECURE = 'True' if (not DEBUG and not IS_TESTING) else 'False'
 
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+# Only trust visitor-IP headers when the socket peer matches an explicitly
+# configured ingress proxy. Leave empty until the deployment's proxy CIDRs
+# have been verified; never infer trust from the presence of a header.
+try:
+    TRUSTED_PROXY_CIDRS = [
+        ipaddress.ip_network(cidr.strip(), strict=True)
+        for cidr in os.getenv('TRUSTED_PROXY_CIDRS', '').split(',')
+        if cidr.strip()
+    ]
+except ValueError as exc:
+    raise RuntimeError('TRUSTED_PROXY_CIDRS contains an invalid network.') from exc
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = os.getenv('SECURE_REFERRER_POLICY', 'strict-origin-when-cross-origin')
 X_FRAME_OPTIONS = 'DENY'
@@ -569,29 +609,3 @@ MAX_PLATFORM_ADMINISTRATORS = 2
 OTP_EXPIRY_MINUTES = 5
 OTP_RESEND_COOLDOWN_SECONDS = 60
 OTP_MAX_ATTEMPTS = 5
-
-
-# ---------------------------------------------------------------------------
-# SHARED CACHE / RATE-LIMIT STORAGE
-# ---------------------------------------------------------------------------
-# Render Key Value (Redis) is required for rate limits to be shared across
-# multiple workers/instances. LocMemCache is only a development fallback.
-REDIS_URL = os.getenv('REDIS_URL', '').strip()
-if REDIS_URL:
-    CACHES = {
-        'default': {
-            'BACKEND': 'django.core.cache.backends.redis.RedisCache',
-            'LOCATION': REDIS_URL,
-            'OPTIONS': {
-                'socket_connect_timeout': 5,
-                'socket_timeout': 5,
-            },
-        }
-    }
-else:
-    CACHES = {
-        'default': {
-            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
-            'LOCATION': 'cafekhoj-local-cache',
-        }
-    }

@@ -1,7 +1,7 @@
 import logging
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
-from django.utils.html import strip_tags
+from django.utils.html import escape, strip_tags
 
 logger = logging.getLogger(__name__)
 
@@ -24,8 +24,10 @@ def send_otp_verification_email(email: str = None, otp_code: str = '', first_nam
     )
     recipient_list = [email_address]
 
-    greeting_name = f" {name}" if name else ""
+    greeting_name = f" {escape(name)}" if name else ""
+    text_greeting_name = f" {name}" if name else ""
     support_contact = getattr(settings, 'SUPPORT_EMAIL', 'support@cafekhoj.np')
+    escaped_support_contact = escape(support_contact)
 
     html_content = f"""<!DOCTYPE html>
 <html lang="en">
@@ -73,7 +75,7 @@ def send_otp_verification_email(email: str = None, otp_code: str = '', first_nam
     </div>
     <div class="footer">
       CafeKhoj Nepal &bull; Connecting coffee enthusiasts with certified local spaces.<br>
-      Need assistance? Contact support at {support_contact}
+      Need assistance? Contact support at {escaped_support_contact}
     </div>
   </div>
 </body>
@@ -81,7 +83,7 @@ def send_otp_verification_email(email: str = None, otp_code: str = '', first_nam
 
     text_content = (
         f"Verify your CafeKhoj account\n\n"
-        f"Hello{greeting_name},\n\n"
+        f"Hello{text_greeting_name},\n\n"
         f"Your verification code is: {otp_code}\n\n"
         f"This code will expire in 5 minutes.\n"
         f"Do not share this code with anyone.\n\n"
@@ -112,12 +114,13 @@ def send_password_reset_email(recipient_email: str, otp_code: str, recipient_nam
     subject = 'Reset your CafeKhoj password'
     from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', None)
     greeting = f"Hello {recipient_name}," if recipient_name else 'Hello,'
+    html_greeting = f"Hello {escape(recipient_name)}," if recipient_name else 'Hello,'
     body = (
         f"{greeting}\n\nUse this code to reset your CafeKhoj password: {otp_code}\n"
         "The code expires in 10 minutes and can only be used once. If you did not request this, ignore this email."
     )
     html = (
-        f"<p>{greeting}</p><p>Use this code to reset your CafeKhoj password:</p>"
+        f"<p>{html_greeting}</p><p>Use this code to reset your CafeKhoj password:</p>"
         f"<p style='font-size:28px;font-weight:bold;letter-spacing:6px'>{otp_code}</p>"
         "<p>The code expires in 10 minutes and can only be used once. If you did not request this, ignore this email.</p>"
     )

@@ -89,6 +89,49 @@ jobs:
           DJANGO_SETTINGS_MODULE: "cafekhoj.settings"
         run: python manage.py test tests
 
+  redis-throttle-tests:
+    name: Distributed Redis Rate-Limit Verification
+    needs: backend-checks
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "backend/requirements.txt"
+
+      - name: Install Backend Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Record Redis Server Version
+        run: |
+          python -c "import redis; r = redis.Redis.from_url('redis://127.0.0.1:6379/1'); info = r.info('server'); print('Redis version:', info.get('redis_version'), 'OS:', info.get('os')); r.ping()"
+
+      - name: Run Multi-Worker Redis Atomic Throttle Tests
+        working-directory: backend
+        env:
+          DJANGO_SETTINGS_MODULE: "cafekhoj.settings"
+          TEST_REDIS_URL: "redis://127.0.0.1:6379/1"
+        run: python manage.py test tests.security.test_redis_atomic_throttling -v 2
+
   backend-dependency-audit:
     name: Python Dependency Audit (pip-audit)
     runs-on: ubuntu-latest

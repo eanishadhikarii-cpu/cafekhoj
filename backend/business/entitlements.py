@@ -324,7 +324,7 @@ def retry_pending_notification_emails(limit: int = 100) -> int:
     retry_before = timezone.now() - timedelta(hours=1)
     sent_count = 0
     with transaction.atomic():
-        pending = list(Notification.objects.select_for_update(skip_locked=True).filter(
+        pending = list(Notification.objects.select_for_update(skip_locked=True, of=('self',)).filter(
             delivery_channel__in=['email', 'both'],
             email_sent=False,
             email_attempts__lt=5,
