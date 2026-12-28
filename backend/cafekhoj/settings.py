@@ -393,11 +393,13 @@ REST_FRAMEWORK = {
     'EXCEPTION_HANDLER': 'core.exceptions.cafekhoj_exception_handler',
     'DEFAULT_THROTTLE_RATES': {
         'login': '5/min',
-        'register': '5/hour',
-        'otp_verify': '5/5m',
-        'otp_resend': '3/15m',
-        'password_reset_request': '3/15m',
+        'admin_login': '10/15m',
+        'register': '5/15m',
+        'otp_verify': '5/15m',
+        'otp_resend': '5/hour',
+        'password_reset_request': '10/15m',
         'password_reset_confirm': '5/15m',
+        'public_inquiry': '5/15m',
         'analytics': '60/min',
         'upload': '20/min',
         'review_create': '10/hour',
@@ -609,3 +611,25 @@ MAX_PLATFORM_ADMINISTRATORS = 2
 OTP_EXPIRY_MINUTES = 5
 OTP_RESEND_COOLDOWN_SECONDS = 60
 OTP_MAX_ATTEMPTS = 5
+
+# ---------------------------------------------------------------------------
+# CLOUDFLARE TURNSTILE & ANTI-BOT PROTECTION
+# ---------------------------------------------------------------------------
+TURNSTILE_ENABLED = os.getenv('TURNSTILE_ENABLED', 'False').lower() in ('true', '1', 't')
+TURNSTILE_SECRET_KEY = os.getenv('TURNSTILE_SECRET_KEY', '').strip()
+TURNSTILE_ALLOWED_HOSTNAMES = [
+    h.strip().lower()
+    for h in os.getenv('TURNSTILE_ALLOWED_HOSTNAMES', '').split(',')
+    if h.strip()
+]
+TURNSTILE_TIMEOUT_SECONDS = float(os.getenv('TURNSTILE_TIMEOUT_SECONDS', '5.0'))
+
+if not DEBUG and not IS_TESTING and TURNSTILE_ENABLED and not TURNSTILE_SECRET_KEY:
+    raise RuntimeError('TURNSTILE_SECRET_KEY must be set when TURNSTILE_ENABLED=True in production.')
+
+# ---------------------------------------------------------------------------
+# ADMIN SECURITY & SESSION POLICY
+# ---------------------------------------------------------------------------
+ADMIN_MFA_REQUIRED = os.getenv('ADMIN_MFA_REQUIRED', 'False').lower() in ('true', '1', 't')
+ADMIN_ACCESS_TOKEN_LIFETIME_MINUTES = int(os.getenv('ADMIN_ACCESS_TOKEN_LIFETIME_MINUTES', '30'))
+ADMIN_REFRESH_TOKEN_LIFETIME_HOURS = int(os.getenv('ADMIN_REFRESH_TOKEN_LIFETIME_HOURS', '12'))

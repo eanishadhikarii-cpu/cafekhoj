@@ -6,7 +6,7 @@ interface AuthContextType {
   user: User | null;
   token: string | null;
   isLoading: boolean;
-  login: (username: string, password: string) => Promise<any>;
+  login: (username: string, password: string, extra?: { turnstile_token?: string; otp_code?: string }) => Promise<any>;
   register: (data: any) => Promise<any>;
   logout: () => void;
   updateUser: (updatedUser: Partial<User>) => Promise<void>;
@@ -50,8 +50,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     fetchMe();
   }, []);
 
-  const login = async (username: string, password: string) => {
-    const res = await api.login({ username, password });
+  const login = async (username: string, password: string, extra?: { turnstile_token?: string; otp_code?: string }) => {
+    const res = await api.login({ username, password, ...extra });
     if (res.user) {
       localStorage.setItem('cafekhoj_user', JSON.stringify(res.user));
       setToken('cookie-session');

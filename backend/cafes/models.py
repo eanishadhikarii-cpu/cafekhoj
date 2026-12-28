@@ -1,3 +1,4 @@
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
 from django.utils.text import slugify
 from core.models import Location, User
@@ -101,8 +102,20 @@ class Cafe(models.Model):
     description = models.TextField()
     address = models.CharField(max_length=255)
     location = models.ForeignKey(Location, on_delete=models.PROTECT, related_name='cafes')
-    latitude = models.DecimalField(max_digits=9, decimal_places=6)
-    longitude = models.DecimalField(max_digits=9, decimal_places=6)
+    latitude = models.DecimalField(
+        max_digits=10,
+        decimal_places=7,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-90), MaxValueValidator(90)],
+    )
+    longitude = models.DecimalField(
+        max_digits=10,
+        decimal_places=7,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-180), MaxValueValidator(180)],
+    )
     
     phone = models.CharField(max_length=30, blank=True)
     email = models.EmailField(blank=True)

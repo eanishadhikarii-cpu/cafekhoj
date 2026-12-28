@@ -29,11 +29,13 @@ _RATE_PATTERN = re.compile(r'^(?P<num>\d+)/(?P<mult>\d*)(?P<unit>[smhd])', re.IG
 # unless THROTTLE_FAIL_OPEN_NON_SENSITIVE is explicitly enabled in settings.
 SENSITIVE_THROTTLE_SCOPES = frozenset({
     'login',
+    'admin_login',
     'register',
     'otp_verify',
     'otp_resend',
     'password_reset_request',
     'password_reset_confirm',
+    'public_inquiry',
     'token_refresh',
     'upload',
     'review_create',
@@ -285,9 +287,10 @@ def get_client_ip(request) -> str:
     """Use Cloudflare's single client-IP header only behind a trusted proxy.
 
     The proxy peer must match an explicit deployment CIDR. Otherwise, ignore
-    every forwarding header and use the socket peer.
+    every forwarding header (including X-Forwarded-For and CF-Connecting-IP)
+    and use the socket peer.
     """
-    peer = request.META.get('REMOTE_ADDR', '') or ''
+    peer = (request.META.get('REMOTE_ADDR', '') or '').strip()
     try:
         peer_ip = ipaddress.ip_address(peer)
     except ValueError:
@@ -303,6 +306,7 @@ def get_client_ip(request) -> str:
             return str(ipaddress.ip_address(forwarded_ip))
         except ValueError:
             logger.debug('Ignoring malformed CF-Connecting-IP header.')
+
     return peer
 
 
@@ -451,27 +455,33 @@ def _normalize_key_part(value: str) -> str:
 
 def get_login_lockout_remaining(username: str, ip_address: str) -> int:
     """
-    Returns remaining lockout seconds if the (username, ip) pair or account
-    is temporarily locked out after repeated failed logins, else 0.
+    Returns remaining lockout seconds if the (username, ip) pair, account,
+    or source IP is temporarily locked out after repeated failed logins, else 0.
     """
     norm_user = _normalize_key_part(username)
     norm_ip = _normalize_key_part(ip_address or 'unknown')
 
-    ip_lock_key = f'cafekhoj:login_lock:{norm_user}:{norm_ip}'
+    ip_pair_lock_key = f'cafekhoj:login_lock:{norm_user}:{norm_ip}'
     acct_lock_key = f'cafekhoj:login_acct_lock:{norm_user}'
+    ip_global_lock_key = f'cafekhoj:login_ip_lock:{norm_ip}'
 
-    ip_ttl = _safe_cache_get(ip_lock_key)
-    acct_ttl = _safe_cache_get(acct_lock_key)
-    if ip_ttl:
-        return int(ip_ttl)
-    if acct_ttl:
-        return int(acct_ttl)
-    return 0
+    ttls = [
+        int(val)
+        for val in (
+            _safe_cache_get(ip_pair_lock_key),
+            _safe_cache_get(acct_lock_key),
+            _safe_cache_get(ip_global_lock_key),
+        )
+        if val
+    ]
+    return max(ttls) if ttls else 0
 
 
 def record_login_failure(username: str, ip_address: str) -> int:
     """
-    Records a failed login attempt and applies progressive temporary lockouts.
+    Records a failed login attempt and applies progressive temporary lockouts:
+    - Per account (15m window): 5 -> 5m (300s), 10 -> 15m (900s), 15 -> 30m (1800s)
+    - Per IP (15m window): 20 -> 15m (900s)
     Returns lockout duration in seconds if triggered, else 0.
     """
     norm_user = _normalize_key_part(username)
@@ -479,53 +489,74 @@ def record_login_failure(username: str, ip_address: str) -> int:
 
     fail_key = f'cafekhoj:login_fail:{norm_user}:{norm_ip}'
     acct_fail_key = f'cafekhoj:login_acct_fail:{norm_user}'
+    ip_fail_key = f'cafekhoj:login_ip_fail:{norm_ip}'
 
     limiter = get_redis_rate_limiter()
     if limiter is not None:
         try:
-            ip_count = limiter.incr_with_ttl(fail_key, 900)
+            pair_count = limiter.incr_with_ttl(fail_key, 900)
             acct_count = limiter.incr_with_ttl(acct_fail_key, 900)
+            ip_count = limiter.incr_with_ttl(ip_fail_key, 900)
         except (RedisError, OSError, TimeoutError, RuntimeError) as exc:
             logger.error('Redis login failure increment failed (%s); falling back to cache.', exc.__class__.__name__)
-            ip_count = (_safe_cache_get(fail_key) or 0) + 1
-            _safe_cache_set(fail_key, ip_count, timeout=900)
+            pair_count = (_safe_cache_get(fail_key) or 0) + 1
+            _safe_cache_set(fail_key, pair_count, timeout=900)
             acct_count = (_safe_cache_get(acct_fail_key) or 0) + 1
             _safe_cache_set(acct_fail_key, acct_count, timeout=900)
+            ip_count = (_safe_cache_get(ip_fail_key) or 0) + 1
+            _safe_cache_set(ip_fail_key, ip_count, timeout=900)
     else:
-        ip_count = (_safe_cache_get(fail_key) or 0) + 1
-        _safe_cache_set(fail_key, ip_count, timeout=900)
+        pair_count = (_safe_cache_get(fail_key) or 0) + 1
+        _safe_cache_set(fail_key, pair_count, timeout=900)
 
         acct_count = (_safe_cache_get(acct_fail_key) or 0) + 1
         _safe_cache_set(acct_fail_key, acct_count, timeout=900)
 
-    lock_seconds = 0
-    if ip_count >= 10:
-        lock_seconds = 900
-    elif ip_count >= 8:
-        lock_seconds = 300
-    elif ip_count >= 5:
-        lock_seconds = 60
+        ip_count = (_safe_cache_get(ip_fail_key) or 0) + 1
+        _safe_cache_set(ip_fail_key, ip_count, timeout=900)
 
-    if lock_seconds:
-        _safe_cache_set(f'cafekhoj:login_lock:{norm_user}:{norm_ip}', lock_seconds, timeout=lock_seconds)
+    lock_seconds = 0
+    if pair_count >= 15:
+        pair_lock_seconds = 1800
+    elif pair_count >= 10:
+        pair_lock_seconds = 900
+    elif pair_count >= 5:
+        pair_lock_seconds = 300
+    else:
+        pair_lock_seconds = 0
+
+    if pair_lock_seconds:
+        _safe_cache_set(f'cafekhoj:login_lock:{norm_user}:{norm_ip}', pair_lock_seconds, timeout=pair_lock_seconds)
         logger.warning(
             'Progressive login lockout triggered for account=%s ip=%s failures=%s duration=%ss',
             norm_user,
             norm_ip,
-            ip_count,
-            lock_seconds,
+            pair_count,
+            pair_lock_seconds,
         )
+        lock_seconds = max(lock_seconds, pair_lock_seconds)
 
-    # High-threshold distributed brute-force protection without permanent lockout
     if acct_count >= 15:
-        acct_lock_seconds = 300
+        acct_lock_seconds = 1800
         _safe_cache_set(f'cafekhoj:login_acct_lock:{norm_user}', acct_lock_seconds, timeout=acct_lock_seconds)
         logger.warning(
-            'Distributed account-level temporary lockout triggered for account=%s failures=%s',
+            'Distributed account-level temporary lockout triggered for account=%s failures=%s duration=%ss',
             norm_user,
             acct_count,
+            acct_lock_seconds,
         )
         lock_seconds = max(lock_seconds, acct_lock_seconds)
+
+    if ip_count >= 20:
+        ip_lock_seconds = 900
+        _safe_cache_set(f'cafekhoj:login_ip_lock:{norm_ip}', ip_lock_seconds, timeout=ip_lock_seconds)
+        logger.warning(
+            'IP-level login lockout triggered for ip=%s failures=%s duration=%ss',
+            norm_ip,
+            ip_count,
+            ip_lock_seconds,
+        )
+        lock_seconds = max(lock_seconds, ip_lock_seconds)
 
     return lock_seconds
 

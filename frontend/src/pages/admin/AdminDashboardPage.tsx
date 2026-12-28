@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { NotificationBell } from '../../components/common/NotificationBell';
+import { LocationPickerMap } from '../../components/map/LocationPickerMap';
 import { useAuth } from '../../context/AuthContext';
 import {
   BusinessClaim, DeviceAuthorizationRequest, AdminNotification,
@@ -26,7 +27,10 @@ export const AdminDashboardPage: React.FC = () => {
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
   const [platformAdmins, setPlatformAdmins] = useState<PlatformAdministrator[]>([]);
   const [cafes, setCafes] = useState<Cafe[]>([]);
-  const [activeTab, setActiveTab] = useState<'overview' | 'cafes' | 'devices' | 'claims' | 'notifications' | 'administrators' | 'reports' | 'import' | 'subscriptions'>('overview');
+  const [editingLocationCafe, setEditingLocationCafe] = useState<Cafe | null>(null);
+  const [securityData, setSecurityData] = useState<{ summary_24h?: any; events?: any[] } | null>(null);
+  const [securityLoading, setSecurityLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState<'overview' | 'cafes' | 'devices' | 'claims' | 'notifications' | 'administrators' | 'reports' | 'import' | 'subscriptions' | 'security'>('overview');
 
   // Subscription management state
   const [subOverview, setSubOverview] = useState<any>(null);
@@ -394,12 +398,17 @@ export const AdminDashboardPage: React.FC = () => {
           { id: 'reports', label: `Reports (${reports.filter((r) => r.status === 'pending').length})` },
           { id: 'import', label: 'CSV Bulk Import' },
           { id: 'subscriptions', label: `Subscriptions${subOverview?.metrics?.pending_requests ? ` (${subOverview.metrics.pending_requests})` : ''}` },
+          { id: 'security', label: 'Security Monitor' },
         ].map((tab) => (
           <button
             key={tab.id}
             onClick={() => {
               setActiveTab(tab.id as any);
               if (tab.id === 'subscriptions' && !subOverview) loadSubData();
+              if (tab.id === 'security' && !securityData) {
+                setSecurityLoading(true);
+                api.getAdminSecurityEvents().then(setSecurityData).catch(() => setSecurityData({ events: [] })).finally(() => setSecurityLoading(false));
+              }
             }}
             className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors ${
               activeTab === tab.id
@@ -515,6 +524,13 @@ export const AdminDashboardPage: React.FC = () => {
                           Suspend
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => setEditingLocationCafe(cafe)}
+                        className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-cream-100 text-espresso border border-latte hover:bg-latte/40"
+                      >
+                        Pin Map
+                      </button>
                       {cafe.verification_status !== 'verified' && (
                         <button
                           onClick={() => handleCafeModeration(cafe.id, 'verify')}
@@ -537,6 +553,39 @@ export const AdminDashboardPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+
+          {editingLocationCafe && (
+            <div className="pt-4">
+              <div className="flex justify-between items-center mb-2">
+                <span className="text-xs font-bold text-espresso">
+                  Editing Location: {editingLocationCafe.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setEditingLocationCafe(null)}
+                  className="text-xs font-semibold text-subtext hover:text-espresso"
+                >
+                  Close
+                </button>
+              </div>
+              <LocationPickerMap
+                title={`Admin Location Picker — ${editingLocationCafe.name}`}
+                initialLat={editingLocationCafe.latitude}
+                initialLng={editingLocationCafe.longitude}
+                onSave={async (lat, lng) => {
+                  const updated = await api.updateCafe(editingLocationCafe.id, { latitude: lat, longitude: lng });
+                  setCafes((prev) =>
+                    prev.map((c) =>
+                      c.id === editingLocationCafe.id
+                        ? { ...c, latitude: updated.latitude, longitude: updated.longitude }
+                        : c
+                    )
+                  );
+                  setEditingLocationCafe({ ...editingLocationCafe, latitude: updated.latitude, longitude: updated.longitude });
+                }}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -1292,6 +1341,73 @@ export const AdminDashboardPage: React.FC = () => {
               </pre>
             </div>
           )}
+        </div>
+      )}
+
+      {activeTab === 'security' && (
+        <div className="bg-white rounded-3xl p-6 border border-latte shadow-warm space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-serif text-xl font-bold text-espresso">Anti-Bot & Brute-Force Security Monitor</h2>
+              <p className="text-xs text-subtext">24-hour Cloudflare Turnstile, rate-limit, and authentication lockout telemetry.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSecurityLoading(true);
+                api.getAdminSecurityEvents().then(setSecurityData).catch(() => {}).finally(() => setSecurityLoading(false));
+              }}
+              className="px-3 py-1.5 rounded-full text-xs font-bold border border-latte text-espresso hover:bg-cream-50"
+            >
+              {securityLoading ? 'Refreshing...' : 'Refresh'}
+            </button>
+          </div>
+
+          {securityData?.summary_24h && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {[
+                { label: 'Failed Logins (24h)', value: securityData.summary_24h.failed_logins ?? 0 },
+                { label: 'Lockouts (24h)', value: securityData.summary_24h.lockouts ?? 0 },
+                { label: 'Turnstile Rejections (24h)', value: securityData.summary_24h.turnstile_failures ?? 0 },
+                { label: 'Admin Logins (24h)', value: securityData.summary_24h.admin_logins ?? 0 },
+              ].map((stat) => (
+                <div key={stat.label} className="p-3 rounded-2xl bg-cream-50 border border-latte">
+                  <div className="text-[11px] text-subtext">{stat.label}</div>
+                  <div className="text-xl font-bold text-espresso">{stat.value}</div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-latte text-subtext">
+                  <th className="py-2 pr-3">Time</th>
+                  <th className="py-2 pr-3">Event</th>
+                  <th className="py-2 pr-3">Severity</th>
+                  <th className="py-2 pr-3">IP</th>
+                  <th className="py-2 pr-3">Target / Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(securityData?.events || []).map((ev: any) => (
+                  <tr key={ev.id} className="border-b border-latte/40">
+                    <td className="py-2 pr-3 whitespace-nowrap text-subtext">{new Date(ev.created_at).toLocaleString()}</td>
+                    <td className="py-2 pr-3 font-mono text-espresso">{ev.event_type}</td>
+                    <td className="py-2 pr-3 uppercase font-bold">{ev.severity}</td>
+                    <td className="py-2 pr-3 font-mono">{ev.ip_address || '-'}</td>
+                    <td className="py-2 pr-3 text-subtext">{ev.identifier || ev.action || ev.endpoint || '-'}</td>
+                  </tr>
+                ))}
+                {(!securityData?.events || securityData.events.length === 0) && (
+                  <tr>
+                    <td colSpan={5} className="py-6 text-center text-subtext">No security events recorded yet.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>

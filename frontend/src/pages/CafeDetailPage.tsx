@@ -250,7 +250,7 @@ export const CafeDetailPage: React.FC = () => {
               </button>
 
               <a
-                href={`https://www.google.com/maps/dir/?api=1&destination=${cafe.latitude},${cafe.longitude}`}
+                href={`https://www.openstreetmap.org/directions?to=${encodeURIComponent(`${cafe.latitude},${cafe.longitude}`)}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={handleDirectionClick}
@@ -413,13 +413,13 @@ export const CafeDetailPage: React.FC = () => {
                 )}
                 <div className="pt-2">
                   <a
-                    href={`https://www.google.com/maps/dir/?api=1&destination=${cafe.latitude},${cafe.longitude}`}
+                    href={`https://www.openstreetmap.org/directions?to=${encodeURIComponent(`${cafe.latitude},${cafe.longitude}`)}`}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="w-full py-2.5 rounded-xl bg-espresso text-cream hover:bg-espresso-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-warm"
                   >
                     <Navigation className="w-3.5 h-3.5" />
-                    <span>Get Directions on Google Maps</span>
+                    <span>Get Directions (OpenStreetMap)</span>
                   </a>
                 </div>
               </div>
@@ -593,13 +593,13 @@ export const CafeDetailPage: React.FC = () => {
                 <p className="text-xs text-subtext">Coordinates: {cafe.latitude}, {cafe.longitude}</p>
               </div>
               <a
-                href={`https://www.google.com/maps/dir/?api=1&destination=${cafe.latitude},${cafe.longitude}`}
+                href={`https://www.openstreetmap.org/directions?to=${encodeURIComponent(`${cafe.latitude},${cafe.longitude}`)}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="px-6 py-2.5 rounded-full text-xs font-bold bg-caramel text-white hover:bg-caramel-600 transition-colors shadow-warm flex items-center gap-1.5"
               >
                 <Navigation className="w-3.5 h-3.5" />
-                <span>Open in Google Maps</span>
+                <span>Open in OpenStreetMap</span>
               </a>
             </div>
           </div>

@@ -1,159 +1,168 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from 'react-leaflet';
 import L from 'leaflet';
-import { MapPin, Search, Navigation, Loader2 } from 'lucide-react';
+import 'leaflet/dist/leaflet.css';
+import { getMapConfig, hasValidCoordinates } from '../../utils/mapConfig';
+import { MapPin, Save, Loader2 } from 'lucide-react';
 
 const pickerIcon = L.divIcon({
-  className: 'custom-picker-pin',
-  html: `
-    <div style="
-      width: 36px;
-      height: 36px;
-      background: #C7834B;
-      border: 3px solid #FFFFFF;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 4px 14px rgba(36,23,17,0.4);
-      color: #FFFFFF;
-      font-size: 16px;
-    ">
-      📍
-    </div>
-  `,
-  iconSize: [36, 36],
-  iconAnchor: [18, 18],
+  className: 'location-picker-pin',
+  html: `<div style="width:32px;height:32px;background:#C7834B;border:3px solid #FFFFFF;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#FFFFFF;box-shadow:0 4px 12px rgba(36,23,17,0.4);">📍</div>`,
+  iconSize: [32, 32],
+  iconAnchor: [16, 16],
 });
 
-function MapClickHandler({ onLocationSelect }: { onLocationSelect: (lat: number, lng: number) => void }) {
+function ClickHandler({ onPick }: { onPick: (lat: number, lng: number) => void }) {
   useMapEvents({
-    click(e) {
-      onLocationSelect(e.latlng.lat, e.latlng.lng);
+    click: (e) => {
+      onPick(Number(e.latlng.lat.toFixed(6)), Number(e.latlng.lng.toFixed(6)));
     },
   });
   return null;
 }
 
-function MapCenterController({ center }: { center: [number, number] }) {
+function CenterUpdater({ lat, lng }: { lat: number; lng: number }) {
   const map = useMap();
   useEffect(() => {
-    map.setView(center, 15, { animate: true });
-  }, [center, map]);
+    map.setView([lat, lng], map.getZoom());
+  }, [lat, lng, map]);
   return null;
 }
 
 interface LocationPickerMapProps {
-  initialLat?: number;
-  initialLng?: number;
-  onSelectCoordinates: (lat: number, lng: number, addressHint?: string) => void;
-  height?: string;
+  initialLat?: number | string | null;
+  initialLng?: number | string | null;
+  onSave?: (lat: number, lng: number) => Promise<void>;
+  onSelectCoordinates?: (lat: number, lng: number, addressHint?: string) => void;
+  title?: string;
 }
 
 export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({
-  initialLat = 26.6343, // Birtamode Muktichowk
-  initialLng = 87.9863,
+  initialLat,
+  initialLng,
+  onSave,
   onSelectCoordinates,
-  height = '320px',
+  title = 'Pin Cafe Coordinates on Map',
 }) => {
-  const [coords, setCoords] = useState<[number, number]>([initialLat, initialLng]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [isSearching, setIsSearching] = useState(false);
-  const [geocodeError, setGeocodeError] = useState<string | null>(null);
+  const mapConfig = useMemo(() => getMapConfig(), []);
+  const startLat = hasValidCoordinates(initialLat, initialLng) ? Number(initialLat) : 26.6343;
+  const startLng = hasValidCoordinates(initialLat, initialLng) ? Number(initialLng) : 87.9863;
 
-  const handleMapClick = (lat: number, lng: number) => {
-    setCoords([lat, lng]);
-    onSelectCoordinates(lat, lng);
-  };
+  const [lat, setLat] = useState<number>(startLat);
+  const [lng, setLng] = useState<number>(startLng);
+  const [isSaving, setIsSaving] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  const handleMarkerDrag = (e: L.DragEndEvent) => {
-    const marker = e.target;
-    const position = marker.getLatLng();
-    setCoords([position.lat, position.lng]);
-    onSelectCoordinates(position.lat, position.lng);
-  };
+  useEffect(() => {
+    if (hasValidCoordinates(initialLat, initialLng)) {
+      setLat(Number(initialLat));
+      setLng(Number(initialLng));
+    }
+  }, [initialLat, initialLng]);
 
-  // Safe client-side geocoding helper biased to Nepal
-  const handleGeocode = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!searchQuery.trim()) return;
-
+  const handleSave = async () => {
+    if (!onSave) return;
+    setIsSaving(true);
+    setStatusMsg(null);
     try {
-      setIsSearching(true);
-      setGeocodeError(null);
-      const query = encodeURIComponent(`${searchQuery.trim()}, Jhapa, Nepal`);
-      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${query}&limit=1`);
-      const data = await res.json();
-      if (data && data.length > 0) {
-        const lat = parseFloat(data[0].lat);
-        const lon = parseFloat(data[0].lon);
-        setCoords([lat, lon]);
-        onSelectCoordinates(lat, lon, data[0].display_name);
-      } else {
-        setGeocodeError('Location not found. Please click directly on the map or drag the pin.');
-      }
-    } catch {
-      setGeocodeError('Geocoding service unavailable. You can click on the map to place your pin manually.');
+      await onSave(lat, lng);
+      setStatusMsg('Coordinates saved.');
+    } catch (err: any) {
+      setStatusMsg(err?.message || 'Failed to save coordinates.');
     } finally {
-      setIsSearching(false);
+      setIsSaving(false);
     }
   };
 
   return (
-    <div className="space-y-2">
-      {/* Search & Assist Bar */}
-      <div className="flex gap-2">
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search landmark in Jhapa (e.g. Muktichowk, Damak Chowk)..."
-          className="flex-1 text-xs p-2.5 rounded-xl border border-latte bg-cream-50/50 text-espresso focus:outline-none focus:border-caramel"
-        />
-        <button
-          type="button"
-          onClick={handleGeocode}
-          disabled={isSearching}
-          className="px-4 py-2 rounded-xl text-xs font-bold bg-espresso text-cream hover:bg-espresso-700 shadow-warm flex items-center gap-1.5"
-        >
-          {isSearching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-          <span>Find</span>
-        </button>
+    <div className="space-y-3 bg-cream-50 p-4 rounded-2xl border border-latte">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <MapPin className="w-4 h-4 text-caramel" />
+          <span className="text-xs font-bold text-espresso">{title}</span>
+        </div>
+        <span className="text-[11px] font-mono text-subtext">
+          {lat.toFixed(6)}, {lng.toFixed(6)}
+        </span>
       </div>
 
-      {geocodeError && (
-        <p className="text-[11px] text-amber-700 bg-amber-50 p-2 rounded-lg border border-amber-200">
-          {geocodeError}
-        </p>
-      )}
+      <p className="text-[11px] text-subtext">
+        Click anywhere on the map or drag the pin to adjust the exact cafe coordinates.
+      </p>
 
-      {/* Leaflet Interactive Map */}
-      <div className="relative rounded-2xl overflow-hidden border border-latte/80 shadow-warm" style={{ height }}>
-        <MapContainer
-          center={coords}
-          zoom={14}
-          scrollWheelZoom={false}
-          style={{ width: '100%', height: '100%' }}
-        >
+      <div className="h-64 rounded-xl overflow-hidden border border-latte">
+        <MapContainer center={[lat, lng]} zoom={15} className="w-full h-full">
           <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            attribution={mapConfig.attribution}
+            url={mapConfig.tileUrl}
+            maxZoom={mapConfig.maxZoom}
           />
-          <MapCenterController center={coords} />
-          <MapClickHandler onLocationSelect={handleMapClick} />
+          <ClickHandler
+            onPick={(newLat, newLng) => {
+              setLat(newLat);
+              setLng(newLng);
+              onSelectCoordinates?.(newLat, newLng);
+            }}
+          />
+          <CenterUpdater lat={lat} lng={lng} />
           <Marker
-            position={coords}
-            icon={pickerIcon}
+            position={[lat, lng]}
             draggable={true}
-            eventHandlers={{ dragend: handleMarkerDrag }}
+            icon={pickerIcon}
+            eventHandlers={{
+              dragend: (e) => {
+                const pos = e.target.getLatLng();
+                const nextLat = Number(pos.lat.toFixed(6));
+                const nextLng = Number(pos.lng.toFixed(6));
+                setLat(nextLat);
+                setLng(nextLng);
+                onSelectCoordinates?.(nextLat, nextLng);
+              },
+            }}
           />
         </MapContainer>
-
-        <div className="absolute bottom-2 left-2 z-[1000] bg-white/90 backdrop-blur-sm px-2.5 py-1 rounded-lg text-[10px] font-mono text-espresso border border-latte shadow-sm">
-          Lat: {coords[0].toFixed(5)}, Lng: {coords[1].toFixed(5)} (Click or drag pin)
-        </div>
       </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs">
+          <input
+            type="number"
+            step="0.000001"
+            value={lat}
+            onChange={(e) => {
+              const nextLat = Number(e.target.value);
+              setLat(nextLat);
+              onSelectCoordinates?.(nextLat, lng);
+            }}
+            aria-label="Latitude"
+            className="w-28 px-2.5 py-1.5 rounded-lg border border-latte bg-white text-xs font-mono"
+          />
+          <input
+            type="number"
+            step="0.000001"
+            value={lng}
+            onChange={(e) => {
+              const nextLng = Number(e.target.value);
+              setLng(nextLng);
+              onSelectCoordinates?.(lat, nextLng);
+            }}
+            aria-label="Longitude"
+            className="w-28 px-2.5 py-1.5 rounded-lg border border-latte bg-white text-xs font-mono"
+          />
+        </div>
+        {onSave && (
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={isSaving}
+            className="px-4 py-2 rounded-xl bg-espresso text-white text-xs font-bold hover:bg-coffee-brown disabled:opacity-60 flex items-center gap-1.5"
+          >
+            {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+            <span>{isSaving ? 'Saving...' : 'Save Location'}</span>
+          </button>
+        )}
+      </div>
+      {statusMsg && <p className="text-xs font-medium text-espresso">{statusMsg}</p>}
     </div>
   );
 };
-

@@ -61,6 +61,7 @@ class CafeListSerializer(serializers.ModelSerializer):
     location = LocationSerializer(read_only=True)
     categories = CategorySerializer(many=True, read_only=True)
     facilities = FacilitySerializer(many=True, read_only=True)
+    opening_hours = OpeningHourSerializer(many=True, read_only=True)
     is_favourited = serializers.BooleanField(read_only=True, default=False)
     distance_km = serializers.FloatField(read_only=True, required=False)
 
@@ -72,7 +73,7 @@ class CafeListSerializer(serializers.ModelSerializer):
             'average_rating', 'review_count', 'verification_status', 'publication_status',
             'google_place_id', 'google_rating', 'google_user_ratings_total', 'google_maps_url',
             'google_sync_status',
-            'categories', 'facilities', 'is_sample_data', 'is_favourited', 'distance_km',
+            'categories', 'facilities', 'opening_hours', 'is_sample_data', 'is_favourited', 'distance_km',
             'created_at'
         ]
 
@@ -144,6 +145,15 @@ class CafeWriteSerializer(serializers.ModelSerializer):
             parsed_cover = urlparse(cover_url.strip())
             if parsed_cover.scheme.lower() != 'https' or not parsed_cover.netloc:
                 raise serializers.ValidationError({'cover_image_url': 'Must be a valid HTTPS URL.'})
+
+        lat = attrs.get('latitude')
+        lng = attrs.get('longitude')
+        if (lat is None) != (lng is None):
+            raise serializers.ValidationError('Both latitude and longitude must be provided together.')
+        if lat is not None and not (-90 <= float(lat) <= 90):
+            raise serializers.ValidationError({'latitude': 'Latitude must be between -90 and 90.'})
+        if lng is not None and not (-180 <= float(lng) <= 180):
+            raise serializers.ValidationError({'longitude': 'Longitude must be between -180 and 180.'})
 
         # Non-admins cannot alter publication_status or verification_status directly
         if not is_admin:

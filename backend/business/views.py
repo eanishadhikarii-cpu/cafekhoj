@@ -28,6 +28,8 @@ from .entitlements import (
     notify_cafe_owners,
     record_subscription_history,
 )
+from .security.turnstile import verify_turnstile_token
+from core.throttling import CafeKhojScopedRateThrottle, get_client_ip
 from cafes.models import Cafe, Category, Facility, OpeningHour, MenuItem, MenuCategory
 from reviews.models import Review, ReviewReport
 from core.models import User, Location, AuditLog, AnalyticsEvent
@@ -36,6 +38,8 @@ from core.models import User, Location, AuditLog, AnalyticsEvent
 class BusinessClaimCreateListView(generics.ListCreateAPIView):
     serializer_class = BusinessClaimSerializer
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [CafeKhojScopedRateThrottle]
+    throttle_scope = 'public_inquiry'
 
     def get_queryset(self):
         user = self.request.user
@@ -47,6 +51,10 @@ class BusinessClaimCreateListView(generics.ListCreateAPIView):
         return BusinessClaim.objects.filter(claimant=user).select_related('cafe', 'claimant')
 
     def perform_create(self, serializer):
+        token = self.request.data.get('turnstile_token') if isinstance(self.request.data, dict) else None
+        t_res = verify_turnstile_token(token, get_client_ip(self.request), expected_action='claim_cafe')
+        if not t_res.success:
+            raise serializers.ValidationError({'turnstile_token': t_res.message})
         user = self.request.user
         cafe = serializer.validated_data['cafe']
         # Check if already claimed or pending
@@ -194,8 +202,14 @@ class SubscriptionPlanListView(generics.ListAPIView):
 
 class SubscriptionInquiryView(views.APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [CafeKhojScopedRateThrottle]
+    throttle_scope = 'public_inquiry'
 
     def post(self, request):
+        token = request.data.get('turnstile_token') if isinstance(request.data, dict) else None
+        t_res = verify_turnstile_token(token, get_client_ip(request), expected_action='subscription_inquiry')
+        if not t_res.success:
+            return Response({'error': t_res.message, 'error_code': t_res.error_code}, status=t_res.status_code)
         cafe_id = request.data.get('cafe_id')
         plan_id = request.data.get('plan_id')
         payment_method_intent = request.data.get('payment_method_intent', 'Fonepay / Bank Transfer')

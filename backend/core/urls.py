@@ -1,8 +1,8 @@
 from django.urls import path
 from .views import (
-    RegisterView, VerifyOTPView, ResendOTPView, LoginView, CookieTokenRefreshView, LogoutView, MeView,
+    RegisterView, VerifyOTPView, ResendOTPView, LoginView, AdminLoginView, CookieTokenRefreshView, LogoutView, MeView,
     PasswordResetRequestView, PasswordResetConfirmView,
-    LocationListView, AnalyticsTrackView, AuditLogListView, health_check,
+    LocationListView, AnalyticsTrackView, AuditLogListView, AdminSecurityEventsView, health_check,
     OperatorDeviceListView, OperatorDeauthorizeDeviceView,
     AdminDeviceRequestsListView, AdminDeviceRequestReviewView,
     AdminNotificationListView, AdminNotificationMarkReadView,
@@ -21,6 +21,7 @@ urlpatterns = [
     path('auth/password-reset/', PasswordResetRequestView.as_view(), name='password-reset-request'),
     path('auth/password-reset/confirm/', PasswordResetConfirmView.as_view(), name='password-reset-confirm'),
     path('auth/login/', LoginView.as_view(), name='auth-login'),
+    path('auth/admin/login/', AdminLoginView.as_view(), name='auth-admin-login'),
     path('auth/logout/', LogoutView.as_view(), name='auth-logout'),
     path('auth/refresh/', CookieTokenRefreshView.as_view(), name='token-refresh'),
     path('auth/me/', MeView.as_view(), name='auth-me'),
@@ -41,6 +42,7 @@ urlpatterns = [
     # Admin Accounts & 2-Admin Limit
     path('admin-api/administrators/', AdminPlatformUsersListView.as_view(), name='admin-platform-users'),
     path('admin-api/administrators/delegate/', AdminPlatformDelegateView.as_view(), name='admin-platform-delegate'),
+    path('admin-api/security-events/', AdminSecurityEventsView.as_view(), name='admin-security-events'),
 
     # Discovery & Metadata
     path('locations/', LocationListView.as_view(), name='locations-list'),

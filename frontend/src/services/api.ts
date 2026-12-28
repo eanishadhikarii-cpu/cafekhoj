@@ -257,10 +257,13 @@ export const api = {
     }),
   logout: () => request<any>('/auth/logout/', { method: 'POST' }),
   register: (data: any) => request<any>('/auth/register/', { method: 'POST', body: JSON.stringify(data) }),
-  verifyOTP: (email: string, code: string) => request<any>('/auth/verify-otp/', { method: 'POST', body: JSON.stringify({ email, code }) }),
-  resendOTP: (email: string) => request<any>('/auth/resend-otp/', { method: 'POST', body: JSON.stringify({ email }) }),
-  requestPasswordReset: (email: string) => request<any>('/auth/password-reset/', { method: 'POST', body: JSON.stringify({ email }) }),
-  confirmPasswordReset: (data: { email: string; code: string; password: string; confirm_password: string }) =>
+  verifyOTP: (email: string, code: string, turnstile_token?: string) =>
+    request<any>('/auth/verify-otp/', { method: 'POST', body: JSON.stringify({ email, code, turnstile_token }) }),
+  resendOTP: (email: string, turnstile_token?: string) =>
+    request<any>('/auth/resend-otp/', { method: 'POST', body: JSON.stringify({ email, turnstile_token }) }),
+  requestPasswordReset: (email: string, turnstile_token?: string) =>
+    request<any>('/auth/password-reset/', { method: 'POST', body: JSON.stringify({ email, turnstile_token }) }),
+  confirmPasswordReset: (data: { email: string; code: string; password: string; confirm_password: string; turnstile_token?: string }) =>
     request<any>('/auth/password-reset/confirm/', { method: 'POST', body: JSON.stringify(data) }),
   getMe: () => request<any>('/auth/me/'),
   updateMe: (data: any) => request<any>('/auth/me/', { method: 'PATCH', body: JSON.stringify(data) }),
@@ -585,6 +588,7 @@ export const api = {
   ) => request<any>(`/admin-api/subscriptions/requests/${id}/review/`, { method: 'POST', body: JSON.stringify(data) }),
   getAdminSubscriptionHistory: (q?: string) =>
     request<any[]>(`/admin-api/subscriptions/history/${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  getAdminSecurityEvents: () => request<any>('/admin-api/security-events/'),
 
   // Analytics Tracking
   trackEvent: (event_type: string, cafe_id?: number, metadata: Record<string, any> = {}) => {

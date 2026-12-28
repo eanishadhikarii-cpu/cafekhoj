@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { NotificationBell } from '../../components/common/NotificationBell';
+import { LocationPickerMap } from '../../components/map/LocationPickerMap';
 import { useAuth } from '../../context/AuthContext';
 import { StarRating } from '../../components/common/StarRating';
 import { ImageUploadField } from '../../components/common/ImageUploadField';
@@ -386,6 +387,15 @@ export const BusinessDashboardPage: React.FC = () => {
                 <p className="font-semibold text-espresso mt-0.5">{selectedCafe.latitude}, {selectedCafe.longitude}</p>
               </div>
             </div>
+            <LocationPickerMap
+              title={`Update Map Coordinates — ${selectedCafe.name}`}
+              initialLat={selectedCafe.latitude}
+              initialLng={selectedCafe.longitude}
+              onSave={async (lat, lng) => {
+                const updated = await api.updateCafe(selectedCafe.id, { latitude: lat, longitude: lng });
+                setSelectedCafe({ ...selectedCafe, latitude: updated.latitude, longitude: updated.longitude });
+              }}
+            />
           </div>
         ) : (
           <div className="p-8 bg-white rounded-3xl border border-latte text-center space-y-3">

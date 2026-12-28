@@ -1,5 +1,6 @@
 import math
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 from rest_framework import generics, views, status, permissions
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
@@ -65,7 +66,11 @@ class CafeListView(generics.ListAPIView):
     permission_classes = [permissions.AllowAny]
 
     def get_queryset(self):
-        qs = Cafe.objects.filter(publication_status='published').select_related('location').prefetch_related('categories', 'facilities')
+        qs = (
+            Cafe.objects.filter(publication_status='published')
+            .select_related('location')
+            .prefetch_related('categories', 'facilities', 'opening_hours')
+        )
 
         # Filter by city or district
         city = self.request.query_params.get('city')
@@ -99,6 +104,24 @@ class CafeListView(generics.ListAPIView):
         verified = self.request.query_params.get('verified')
         if verified is not None and verified.lower() in ('true', '1'):
             qs = qs.filter(verification_status='verified')
+
+        # Filter to cafes with valid coordinates (used by interactive map)
+        has_coords = self.request.query_params.get('has_coordinates')
+        if has_coords is not None and has_coords.lower() in ('true', '1'):
+            qs = qs.filter(latitude__isnull=False, longitude__isnull=False)
+
+        # Filter to currently open cafes in Nepal time (Asia/Kathmandu)
+        open_now = self.request.query_params.get('open_now')
+        if open_now is not None and open_now.lower() in ('true', '1'):
+            now_np = timezone.now().astimezone(ZoneInfo('Asia/Kathmandu'))
+            py_day = now_np.weekday()
+            now_time = now_np.time()
+            qs = qs.filter(
+                opening_hours__day_of_week=py_day,
+                opening_hours__is_closed=False,
+                opening_hours__opens_at__lte=now_time,
+                opening_hours__closes_at__gte=now_time,
+            ).distinct()
 
         # Filter by search keyword
         search = self.request.query_params.get('search')
@@ -143,7 +166,7 @@ class CafeListView(generics.ListAPIView):
 
         for item in results:
             item['is_favourited'] = item['id'] in user_fav_ids
-            if user_lat and user_lng:
+            if user_lat and user_lng and item.get('latitude') is not None and item.get('longitude') is not None:
                 try:
                     dist = haversine_distance(
                         float(user_lat), float(user_lng),
@@ -152,6 +175,8 @@ class CafeListView(generics.ListAPIView):
                     item['distance_km'] = round(dist, 2)
                 except (ValueError, TypeError):
                     item['distance_km'] = None
+            else:
+                item['distance_km'] = None
 
         if request.query_params.get('sort') == 'nearest' and user_lat and user_lng:
             results.sort(key=lambda x: x.get('distance_km') or 999999)
@@ -218,7 +243,15 @@ class CafeNearbyView(views.APIView):
         if not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0) or radius <= 0 or radius > 100.0:
             return Response({'error': 'Coordinates or radius out of allowed bounds (0 < radius <= 100 km).'}, status=status.HTTP_400_BAD_REQUEST)
 
-        cafes = Cafe.objects.filter(publication_status='published').select_related('location').prefetch_related('categories')
+        cafes = (
+            Cafe.objects.filter(
+                publication_status='published',
+                latitude__isnull=False,
+                longitude__isnull=False,
+            )
+            .select_related('location')
+            .prefetch_related('categories', 'facilities', 'opening_hours')
+        )
 
         results = []
         for cafe in cafes:

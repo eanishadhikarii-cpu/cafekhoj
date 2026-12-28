@@ -370,3 +370,74 @@ class AnalyticsEvent(models.Model):
     def __str__(self):
         cafe_str = self.cafe.name if self.cafe else 'General'
         return f"{self.event_type} - {cafe_str} ({self.created_at.strftime('%Y-%m-%d')})"
+
+
+class SecurityEvent(models.Model):
+    EVENT_TYPES = (
+        ('turnstile_failed', 'Turnstile Verification Failed'),
+        ('turnstile_replayed', 'Turnstile Token Replayed'),
+        ('login_failed', 'Failed Login Attempt'),
+        ('login_locked', 'Account or IP Locked Out'),
+        ('admin_login_success', 'Admin Login Succeeded'),
+        ('admin_login_failed', 'Admin Login Failed'),
+        ('admin_mfa_required', 'Admin MFA Challenge Issued'),
+        ('rate_limit_exceeded', 'Rate Limit Exceeded'),
+        ('otp_failed', 'OTP Verification Failed'),
+        ('password_reset_requested', 'Password Reset Requested'),
+        ('suspicious_activity', 'Suspicious Activity'),
+    )
+    SEVERITY_CHOICES = (
+        ('info', 'Info'),
+        ('warning', 'Warning'),
+        ('high', 'High'),
+        ('critical', 'Critical'),
+    )
+
+    event_type = models.CharField(max_length=50, choices=EVENT_TYPES, db_index=True)
+    severity = models.CharField(max_length=20, choices=SEVERITY_CHOICES, default='info', db_index=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True, db_index=True)
+    identifier = models.CharField(max_length=255, blank=True, default='')
+    user = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='security_events'
+    )
+    endpoint = models.CharField(max_length=255, blank=True, default='')
+    action = models.CharField(max_length=100, blank=True, default='')
+    details = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['event_type', 'created_at']),
+            models.Index(fields=['ip_address', 'created_at']),
+        ]
+
+    @classmethod
+    def record(
+        cls,
+        event_type: str,
+        severity: str = 'info',
+        ip_address: str = '',
+        identifier: str = '',
+        user=None,
+        endpoint: str = '',
+        action: str = '',
+        details: dict | None = None,
+    ):
+        safe_ip = (ip_address or '').strip() or None
+        try:
+            return cls.objects.create(
+                event_type=event_type,
+                severity=severity,
+                ip_address=safe_ip,
+                identifier=(identifier or '')[:255],
+                user=user,
+                endpoint=(endpoint or '')[:255],
+                action=(action or '')[:100],
+                details=details or {},
+            )
+        except Exception:
+            return None
+
+    def __str__(self):
+        return f"[{self.severity.upper()}] {self.event_type} ({self.ip_address or 'unknown'})"

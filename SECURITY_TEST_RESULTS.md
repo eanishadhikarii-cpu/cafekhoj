@@ -12,11 +12,12 @@
 | Migration consistency | **PASS** | `manage.py makemigrations --check --dry-run`: `No changes detected`. |
 | Django deployment check | **PASS with 1 warning** | `manage.py check --deploy` (`DEBUG=False`, synthetic 50+ char key, postgres CI URL, explicit `ALLOWED_HOSTS`): only `security.W021` (`SECURE_HSTS_PRELOAD=False`). |
 | Frontend TypeScript | **PASS** | `npx tsc --noEmit` (exit 0). |
-| Frontend production build | **PASS** | `npm run build` (`vite v8.4.5`, 2141 modules, built in 2.94s; informational >500 kB chunk warning). |
+| Frontend production build | **PASS** | `npm run build` (`vite v8.4.5`, 2141 modules, built in 3.29s after `rel="noopener noreferrer"` normalization; informational >500 kB chunk warning). |
+| Backend & frontend static sweep | **PASS** | Zero unsafe SQL/eval/subprocess/template calls in backend; zero DOM XSS sinks or production source maps in frontend. |
 | Local `npm audit --audit-level=high` | **NOT VERIFIED (offline)** | Failed with `getaddrinfo ENOTFOUND registry.npmjs.org`. Not counted as a pass. |
 | Local `pip-audit` | **NOT EXECUTED** | `No module named pip_audit` in `backend\.venv`. |
 | Local real-Redis multi-worker test | **NOT EXECUTED (skipped=9)** | Environment check found no `redis-server`, `redis-cli`, `docker`, or `podman`; `wsl --list --verbose` returned `Wsl/E_ACCESSDENIED`. Python client `redis==6.4.0` is installed in `backend\.venv`. |
-| GitHub Actions `redis-throttle-tests` | **CONFIGURED — NOT YET RUN** | Isolated `redis:7-alpine` service job in `.github/workflows/security-checks.yml` (208 lines, no tabs, `needs: backend-checks`, `TEST_REDIS_URL=redis://127.0.0.1:6379/1`). `gh auth status` reports not logged in; no push/dispatch performed. |
+| GitHub Actions `redis-throttle-tests` | **CONFIGURED — NOT YET RUN** | Commit `3e34380` contains the job (`redis:7-alpine`, `needs: backend-checks`, `TEST_REDIS_URL=redis://127.0.0.1:6379/1`, 208 lines, 0 tabs, LF). Prior PyYAML check failed only because `PyYAML` is not installed (`ModuleNotFoundError`). `actionlint`/`yamllint` are not installed. `gh auth status` reports not logged in. |
 | ESLint | **NOT CONFIGURED** | No lint script in `frontend/package.json`. |
 
 ## Prior CI Evidence (Historical — Predates Current Local Edits)

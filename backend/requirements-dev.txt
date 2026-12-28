@@ -2,3 +2,8 @@
 -r requirements.txt
 pytest>=8.0.0
 pytest-django>=4.8.0
+pytest-html>=4.1.0
+coverage>=7.6.0
+factory-boy>=3.3.0
+bandit>=1.7.9
+pip-audit>=2.7.0

@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Coffee, AlertCircle, CheckCircle, ArrowRight, Loader2, ShieldAlert, KeyRound, RefreshCw, Smartphone, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
+import { TurnstileWidget, isTurnstileConfigured } from '../components/common/TurnstileWidget';
 
 function getSafeRedirectPath(raw: string | null): string {
   if (!raw) return '/';
@@ -25,12 +26,20 @@ export const LoginPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [deviceAuthInfo, setDeviceAuthInfo] = useState<{ deviceName: string; requestId?: number } | null>(null);
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+  const [adminMfaRequired, setAdminMfaRequired] = useState(false);
+  const [adminOtpCode, setAdminOtpCode] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const submitInProgress = useRef(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitInProgress.current) return;
+    if (isTurnstileConfigured() && !turnstileToken) {
+      setErrorMsg('Please complete the security verification challenge.');
+      return;
+    }
     submitInProgress.current = true;
     try {
       setIsLoading(true);
@@ -38,7 +47,10 @@ export const LoginPage: React.FC = () => {
       setDeviceAuthInfo(null);
       setUnverifiedEmail(null);
 
-      const res = await login(username, password);
+      const res = await login(username, password, {
+        turnstile_token: turnstileToken || undefined,
+        otp_code: adminMfaRequired ? adminOtpCode.trim() : undefined,
+      });
       if (res?.user?.role === 'admin') {
         navigate('/admin');
       } else if (res?.user?.role === 'business' || res?.user?.role === 'operator') {
@@ -47,7 +59,11 @@ export const LoginPage: React.FC = () => {
         navigate(redirect);
       }
     } catch (err: any) {
-      if (err.data?.status === 'device_authorization_required') {
+      setTurnstileResetKey((k) => k + 1);
+      if (err.data?.requires_admin_mfa) {
+        setAdminMfaRequired(true);
+        setErrorMsg(err.message || 'Enter the administrator MFA verification code sent to your email.');
+      } else if (err.data?.status === 'device_authorization_required') {
         setDeviceAuthInfo({
           deviceName: err.data.device_name || 'Current Browser',
           requestId: err.data.request_id,
@@ -172,10 +188,36 @@ export const LoginPage: React.FC = () => {
             </div>
           </div>
 
+          {adminMfaRequired && (
+            <div>
+              <label htmlFor="admin-mfa-otp" className="block text-xs font-bold uppercase tracking-wider text-espresso mb-1">
+                Administrator MFA Code
+              </label>
+              <input
+                id="admin-mfa-otp"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                required
+                value={adminOtpCode}
+                onChange={(e) => setAdminOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="6-digit email code"
+                className="w-full text-xs p-3 rounded-xl border border-latte focus:outline-none focus:border-caramel bg-cream-50/50 text-espresso min-h-[44px]"
+              />
+            </div>
+          )}
+
+          <TurnstileWidget
+            action="login"
+            resetKey={turnstileResetKey}
+            onTokenChange={setTurnstileToken}
+            onError={(msg) => setErrorMsg(msg)}
+          />
+
           <button
             type="submit"
-            disabled={isLoading}
-            className="w-full py-3 min-h-[44px] rounded-full text-xs font-bold bg-espresso text-cream hover:bg-espresso-700 transition-colors shadow-warm flex items-center justify-center gap-2"
+            disabled={isLoading || (isTurnstileConfigured() && !turnstileToken)}
+            className="w-full py-3 min-h-[44px] rounded-full text-xs font-bold bg-espresso text-cream hover:bg-espresso-700 transition-colors shadow-warm flex items-center justify-center gap-2 disabled:opacity-60"
           >
             {isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             <span>{isLoading ? 'Signing In...' : 'Sign In'}</span>
@@ -219,6 +261,8 @@ export const RegisterPage: React.FC = () => {
   );
   const [operatorRelationship, setOperatorRelationship] = useState<'owner' | 'manager' | 'staff'>('owner');
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -236,6 +280,10 @@ export const RegisterPage: React.FC = () => {
       setErrorMsg('You must agree to the Terms of Service and Privacy Notice.');
       return;
     }
+    if (isTurnstileConfigured() && !turnstileToken) {
+      setErrorMsg('Please complete the security verification challenge.');
+      return;
+    }
 
     try {
       setIsLoading(true);
@@ -251,11 +299,13 @@ export const RegisterPage: React.FC = () => {
         role: role === 'business' ? 'operator' : 'customer',
         operator_relationship: role === 'business' ? operatorRelationship : undefined,
         terms_accepted: true,
+        turnstile_token: turnstileToken || undefined,
       });
 
       // Always direct new registrants to verify their 6-digit OTP
       navigate(`/verify-email?email=${encodeURIComponent(email.trim().toLowerCase())}`);
     } catch (err: any) {
+      setTurnstileResetKey((k) => k + 1);
       setErrorMsg(err.message || 'Registration failed.');
     } finally {
       setIsLoading(false);
@@ -458,10 +508,17 @@ export const RegisterPage: React.FC = () => {
             </label>
           </div>
 
+          <TurnstileWidget
+            action="register"
+            resetKey={turnstileResetKey}
+            onTokenChange={setTurnstileToken}
+            onError={(msg) => setErrorMsg(msg)}
+          />
+
           <button
             type="submit"
-            disabled={isLoading}
-            className="w-full py-3 rounded-full text-xs font-bold bg-caramel text-white hover:bg-caramel-600 transition-colors shadow-warm flex items-center justify-center gap-2"
+            disabled={isLoading || (isTurnstileConfigured() && !turnstileToken)}
+            className="w-full py-3 rounded-full text-xs font-bold bg-caramel text-white hover:bg-caramel-600 transition-colors shadow-warm flex items-center justify-center gap-2 disabled:opacity-60"
           >
             {isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             <span>{isLoading ? 'Sending Verification Code...' : 'Register Account'}</span>
@@ -491,6 +548,8 @@ export const VerifyEmailPage: React.FC = () => {
   const [isResending, setIsResending] = useState(false);
   const [cooldown, setCooldown] = useState<number>(60);
   const [expirySeconds, setExpirySeconds] = useState<number>(300); // 5 minutes
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   // Countdown timer for 5-minute expiry
   useEffect(() => {
@@ -517,15 +576,21 @@ export const VerifyEmailPage: React.FC = () => {
       return;
     }
 
+    if (isTurnstileConfigured() && !turnstileToken) {
+      setErrorMsg('Please complete the security verification challenge.');
+      return;
+    }
+
     try {
       setIsLoading(true);
       setErrorMsg(null);
-      await api.verifyOTP(email.trim().toLowerCase(), code.trim());
+      await api.verifyOTP(email.trim().toLowerCase(), code.trim(), turnstileToken || undefined);
       setSuccessMsg('Email verified successfully! You may now sign in to CafeKhoj.');
       setTimeout(() => {
         navigate('/login');
       }, 2500);
     } catch (err: any) {
+      setTurnstileResetKey((k) => k + 1);
       setErrorMsg(err.message || 'Invalid or expired verification code.');
     } finally {
       setIsLoading(false);
@@ -534,15 +599,21 @@ export const VerifyEmailPage: React.FC = () => {
 
   const handleResend = async () => {
     if (cooldown > 0) return;
+    if (isTurnstileConfigured() && !turnstileToken) {
+      setErrorMsg('Please complete the security verification challenge before resending.');
+      return;
+    }
     try {
       setIsResending(true);
       setErrorMsg(null);
-      await api.resendOTP(email.trim().toLowerCase());
+      await api.resendOTP(email.trim().toLowerCase(), turnstileToken || undefined);
       setCooldown(60);
       setExpirySeconds(300);
+      setTurnstileResetKey((k) => k + 1);
       setSuccessMsg('A fresh 6-digit verification code has been dispatched to your email.');
       setTimeout(() => setSuccessMsg(null), 4000);
     } catch (err: any) {
+      setTurnstileResetKey((k) => k + 1);
       setErrorMsg(err.message || 'Failed to resend code.');
     } finally {
       setIsResending(false);
@@ -621,9 +692,16 @@ export const VerifyEmailPage: React.FC = () => {
             )}
           </div>
 
+          <TurnstileWidget
+            action="verify_otp"
+            resetKey={turnstileResetKey}
+            onTokenChange={setTurnstileToken}
+            onError={(msg) => setErrorMsg(msg)}
+          />
+
           <button
             type="submit"
-            disabled={isLoading || code.length !== 6}
+            disabled={isLoading || code.length !== 6 || (isTurnstileConfigured() && !turnstileToken)}
             className="w-full py-3 rounded-full text-xs font-bold bg-espresso text-cream hover:bg-espresso-700 transition-colors shadow-warm flex items-center justify-center gap-2 disabled:opacity-50"
           >
             {isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -652,6 +730,8 @@ export const ForgotPasswordPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [resendAt, setResendAt] = useState<number | null>(null);
   const [secondsRemaining, setSecondsRemaining] = useState(0);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   useEffect(() => {
     if (!resendAt) return;
@@ -662,13 +742,19 @@ export const ForgotPasswordPage: React.FC = () => {
   }, [resendAt]);
 
   const requestCode = async () => {
+    if (isTurnstileConfigured() && !turnstileToken) {
+      setError('Please complete the security verification challenge.');
+      return;
+    }
     setIsLoading(true);
     setError(null);
     try {
-      await api.requestPasswordReset(email.trim().toLowerCase());
+      await api.requestPasswordReset(email.trim().toLowerCase(), turnstileToken || undefined);
       setStep('confirm');
       setResendAt(Date.now() + 60_000);
+      setTurnstileResetKey((k) => k + 1);
     } catch (err: any) {
+      setTurnstileResetKey((k) => k + 1);
       setError(err.message || 'Could not submit the reset request. Please try again.');
     } finally {
       setIsLoading(false);
@@ -681,12 +767,23 @@ export const ForgotPasswordPage: React.FC = () => {
       setError('Passwords do not match.');
       return;
     }
+    if (isTurnstileConfigured() && !turnstileToken) {
+      setError('Please complete the security verification challenge.');
+      return;
+    }
     setIsLoading(true);
     setError(null);
     try {
-      await api.confirmPasswordReset({ email: email.trim().toLowerCase(), code: code.trim(), password, confirm_password: confirmPassword });
+      await api.confirmPasswordReset({
+        email: email.trim().toLowerCase(),
+        code: code.trim(),
+        password,
+        confirm_password: confirmPassword,
+        turnstile_token: turnstileToken || undefined,
+      });
       setStep('complete');
     } catch (err: any) {
+      setTurnstileResetKey((k) => k + 1);
       setError(err.message || 'The code could not be verified. Request a new one and try again.');
     } finally {
       setIsLoading(false);
@@ -711,7 +808,13 @@ export const ForgotPasswordPage: React.FC = () => {
               <label className="block text-xs font-bold uppercase tracking-wider text-espresso mb-1">Email</label>
               <input autoComplete="email" required type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full text-sm p-3 rounded-xl border border-latte bg-cream-50/50 text-espresso focus:outline-none focus:border-caramel" />
             </div>
-            <button type="submit" disabled={isLoading} className="w-full min-h-[44px] py-2.5 rounded-full text-sm font-bold bg-caramel text-white hover:bg-caramel-600 shadow-warm disabled:opacity-60">
+            <TurnstileWidget
+              action="forgot_password"
+              resetKey={turnstileResetKey}
+              onTokenChange={setTurnstileToken}
+              onError={(msg) => setError(msg)}
+            />
+            <button type="submit" disabled={isLoading || (isTurnstileConfigured() && !turnstileToken)} className="w-full min-h-[44px] py-2.5 rounded-full text-sm font-bold bg-caramel text-white hover:bg-caramel-600 shadow-warm disabled:opacity-60">
               {isLoading ? 'Requesting code…' : 'Send Reset Code'}
             </button>
           </form>
@@ -730,7 +833,13 @@ export const ForgotPasswordPage: React.FC = () => {
               <label className="block text-xs font-bold uppercase tracking-wider text-espresso mb-1">Confirm new password</label>
               <input required minLength={8} autoComplete="new-password" type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className="w-full text-base p-3 rounded-xl border border-latte bg-cream-50/50 text-espresso focus:outline-none focus:border-caramel" />
             </div>
-            <button type="submit" disabled={isLoading || code.length !== 6} className="w-full min-h-[44px] py-2.5 rounded-full text-sm font-bold bg-espresso text-white disabled:opacity-60">
+            <TurnstileWidget
+              action="reset_password"
+              resetKey={turnstileResetKey}
+              onTokenChange={setTurnstileToken}
+              onError={(msg) => setError(msg)}
+            />
+            <button type="submit" disabled={isLoading || code.length !== 6 || (isTurnstileConfigured() && !turnstileToken)} className="w-full min-h-[44px] py-2.5 rounded-full text-sm font-bold bg-espresso text-white disabled:opacity-60">
               {isLoading ? 'Resetting password…' : 'Reset Password'}
             </button>
             <button type="button" disabled={isLoading || secondsRemaining > 0} onClick={() => void requestCode()} className="w-full min-h-[44px] text-sm text-caramel disabled:opacity-60">

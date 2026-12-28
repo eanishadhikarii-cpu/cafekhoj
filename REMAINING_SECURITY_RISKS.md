@@ -27,7 +27,7 @@
 - **Failure policy:**
   - **Sensitive scopes** (`login`, `register`, `otp_verify`, `otp_resend`, `password_reset_request`, `password_reset_confirm`, `token_refresh`, `upload`, `review_create`): ALWAYS fail closed with HTTP 429 and bounded `Retry-After` (`THROTTLE_FAIL_CLOSED_WAIT_SECONDS`, default `60`).
   - **Non-sensitive scopes** (`analytics`, `search`, `helpful`): ALSO fail closed by default. Operators may explicitly opt into availability-first degradation via `THROTTLE_FAIL_OPEN_NON_SENSITIVE=True` (never affects sensitive scopes).
-- **Remaining gap:** Local environment has no `redis-server`, `docker`, `podman`, or accessible `wsl` (`Wsl/E_ACCESSDENIED`). `gh auth status` reports not logged into GitHub hosts, and no commits/pushes are authorized. An isolated `redis-throttle-tests` job using `redis:7-alpine` is configured in `.github/workflows/security-checks.yml`, and **10** real-Redis tests (including 10 independent OS processes via `ctx.Process` + `ctx.Queue` + `ctx.Barrier(10)`) are ready to run. **Do not claim multi-worker atomicity until that CI job executes and passes.**
+- **Remaining gap:** Local environment has no `redis-server`, `docker`, `podman`, or accessible `wsl` (`Wsl/E_ACCESSDENIED`). `gh auth status` reports not logged into GitHub hosts. All 24 security files (including `redis-throttle-tests` using `redis:7-alpine` and 10 real-Redis tests using `ctx.Process` + `ctx.Queue` + `ctx.Barrier(10)`) are present at commit `3e3438073eaa3b0d5d92901942757881e14d855d`. **Do not claim multi-worker atomicity until that CI job executes and passes.**
 
 ## CK-SEC-003 — Staging/Production Environment & Trusted Proxy CIDRs (INFORMATIONAL — NOT VERIFIED)
 

@@ -4,6 +4,8 @@
 
 **NOT VERIFIED — no live staging session or external network access was available in this environment.**
 
+Commit under review: `3e3438073eaa3b0d5d92901942757881e14d855d` (parent `9f4b54e`). Branch: **`security/final-production-readiness-2026-12-25`**.
+
 | Check | Result | Evidence / Required Action |
 |---|---|---|
 | Backend `/healthz/` | NOT VERIFIED | Requires live network access to staging backend |

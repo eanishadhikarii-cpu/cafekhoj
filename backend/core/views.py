@@ -4,6 +4,7 @@ import re
 from datetime import timedelta
 from django.conf import settings
 from django.contrib.auth import authenticate
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Count, Q
 from django.middleware.csrf import get_token
@@ -26,8 +27,10 @@ from .token_serializers import PasswordAwareTokenRefreshSerializer
 
 from .models import (
     User, Location, AuditLog, AnalyticsEvent, EmailOTP, PasswordResetChallenge,
-    DeviceSession, DeviceAuthorizationRequest, PlatformAdministrator, AdminNotification
+    DeviceSession, DeviceAuthorizationRequest, PlatformAdministrator, AdminNotification,
+    SecurityEvent,
 )
+from business.security.turnstile import verify_turnstile_token
 from .serializers import (
     UserSerializer, RegisterSerializer, LocationSerializer,
     AuditLogSerializer, AnalyticsEventSerializer, VerifyOTPSerializer,
@@ -71,10 +74,17 @@ def get_device_identifier(request):
     return cleaned or hashlib.sha256(b'default-device').hexdigest()[:32]
 
 
-def _set_auth_cookies(response: Response, access_token: str, refresh_token: str | None = None) -> Response:
+def _set_auth_cookies(
+    response: Response,
+    access_token: str,
+    refresh_token: str | None = None,
+    access_max_age: int | None = None,
+    refresh_max_age: int | None = None,
+) -> Response:
     response['Cache-Control'] = 'no-store'
     response['Pragma'] = 'no-cache'
-    access_max_age = int(settings.SIMPLE_JWT['ACCESS_TOKEN_LIFETIME'].total_seconds())
+    if access_max_age is None:
+        access_max_age = int(settings.SIMPLE_JWT['ACCESS_TOKEN_LIFETIME'].total_seconds())
     response.set_cookie(
         key=getattr(settings, 'JWT_ACCESS_COOKIE_NAME', 'cafekhoj_access'),
         value=access_token,
@@ -85,7 +95,8 @@ def _set_auth_cookies(response: Response, access_token: str, refresh_token: str 
         path='/',
     )
     if refresh_token:
-        refresh_max_age = int(settings.SIMPLE_JWT['REFRESH_TOKEN_LIFETIME'].total_seconds())
+        if refresh_max_age is None:
+            refresh_max_age = int(settings.SIMPLE_JWT['REFRESH_TOKEN_LIFETIME'].total_seconds())
         response.set_cookie(
             key=getattr(settings, 'JWT_REFRESH_COOKIE_NAME', 'cafekhoj_refresh'),
             value=refresh_token,
@@ -96,6 +107,36 @@ def _set_auth_cookies(response: Response, access_token: str, refresh_token: str 
             path='/',
         )
     return response
+
+
+def _verify_turnstile_for_request(request, expected_action: str, identifier: str = '') -> Response | None:
+    data = getattr(request, 'data', None)
+    token = None
+    if isinstance(data, dict):
+        token = (
+            data.get('turnstile_token')
+            or data.get('cf_turnstile_response')
+            or data.get('cf-turnstile-response')
+        )
+    ip_addr = get_client_ip(request)
+    result = verify_turnstile_token(token, ip_addr, expected_action=expected_action)
+    if result.success:
+        return None
+
+    event_type = 'turnstile_replayed' if result.error_code == 'replayed_turnstile_token' else 'turnstile_failed'
+    SecurityEvent.record(
+        event_type=event_type,
+        severity='warning',
+        ip_address=ip_addr,
+        identifier=identifier,
+        endpoint=getattr(request, 'path', ''),
+        action=expected_action,
+        details={'error_code': result.error_code},
+    )
+    return Response(
+        {'error': result.message, 'error_code': result.error_code},
+        status=result.status_code,
+    )
 
 
 def _clear_auth_cookies(response: Response) -> Response:
@@ -213,6 +254,10 @@ class RegisterView(generics.CreateAPIView):
     throttle_scope = 'register'
 
     def create(self, request, *args, **kwargs):
+        email_hint = str(request.data.get('email', '')).strip().lower() if isinstance(request.data, dict) else ''
+        turnstile_err = _verify_turnstile_for_request(request, 'register', identifier=email_hint)
+        if turnstile_err is not None:
+            return turnstile_err
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
@@ -232,6 +277,10 @@ class VerifyOTPView(views.APIView):
     throttle_scope = 'otp_verify'
 
     def post(self, request):
+        email_hint = str(request.data.get('email', '')).strip().lower() if isinstance(request.data, dict) else ''
+        turnstile_err = _verify_turnstile_for_request(request, 'verify_otp', identifier=email_hint)
+        if turnstile_err is not None:
+            return turnstile_err
         serializer = VerifyOTPSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -240,6 +289,15 @@ class VerifyOTPView(views.APIView):
 
         user = User.objects.filter(email__iexact=email).first()
         if not user:
+            SecurityEvent.record(
+                event_type='otp_failed',
+                severity='warning',
+                ip_address=get_client_ip(request),
+                identifier=email,
+                endpoint=request.path,
+                action='verify_otp',
+                details={'reason': 'unknown_email'},
+            )
             return Response(
                 {'error': 'Invalid or expired verification code.'},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -250,6 +308,16 @@ class VerifyOTPView(views.APIView):
 
         is_valid, msg = EmailOTP.verify_otp(email, code)
         if not is_valid:
+            SecurityEvent.record(
+                event_type='otp_failed',
+                severity='warning',
+                ip_address=get_client_ip(request),
+                identifier=email,
+                user=user,
+                endpoint=request.path,
+                action='verify_otp',
+                details={'reason': 'invalid_or_expired'},
+            )
             return Response({'error': msg}, status=status.HTTP_400_BAD_REQUEST)
 
         user.is_email_verified = True
@@ -277,6 +345,10 @@ class ResendOTPView(views.APIView):
     throttle_scope = 'otp_resend'
 
     def post(self, request):
+        email_hint = str(request.data.get('email', '')).strip().lower() if isinstance(request.data, dict) else ''
+        turnstile_err = _verify_turnstile_for_request(request, 'resend_otp', identifier=email_hint)
+        if turnstile_err is not None:
+            return turnstile_err
         serializer = ResendOTPSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -303,6 +375,15 @@ class ResendOTPView(views.APIView):
                 'error': 'Please wait 60 seconds between verification code requests.'
             }, status=status.HTTP_429_TOO_MANY_REQUESTS)
 
+        hourly_count = EmailOTP.objects.filter(
+            email__iexact=email,
+            created_at__gte=timezone.now() - timedelta(hours=1),
+        ).count()
+        if hourly_count >= 5:
+            return Response({
+                'error': 'Too many verification code requests for this account. Please try again later.'
+            }, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
         # Generate new OTP & dispatch email
         plain_code = EmailOTP.generate_otp(email=user.email, user=user)
         send_otp_verification_email(
@@ -323,17 +404,35 @@ class PasswordResetRequestView(views.APIView):
     throttle_scope = 'password_reset_request'
 
     def post(self, request):
+        email_hint = str(request.data.get('email', '')).strip().lower() if isinstance(request.data, dict) else ''
+        turnstile_err = _verify_turnstile_for_request(request, 'forgot_password', identifier=email_hint)
+        if turnstile_err is not None:
+            return turnstile_err
         serializer = PasswordResetRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         email = serializer.validated_data['email'].strip().lower()
+        ip_addr = get_client_ip(request)
         user = User.objects.filter(email__iexact=email, is_active=True).first()
 
-        # Same response for unknown addresses and cooldowns prevents account enumeration.
-        if user:
+        SecurityEvent.record(
+            event_type='password_reset_requested',
+            severity='info',
+            ip_address=ip_addr,
+            identifier=email,
+            user=user,
+            endpoint=request.path,
+            action='forgot_password',
+        )
+
+        # Per-account limit: 3 reset requests per 15 minutes (generic 202 prevents enumeration).
+        acct_rl_key = f"cafekhoj:pwd_reset_acct:{hashlib.sha256(email.encode('utf-8')).hexdigest()[:24]}"
+        acct_count = cache.get(acct_rl_key) or 0
+        if user and acct_count < 3:
             recent = PasswordResetChallenge.objects.filter(
                 user=user, created_at__gte=timezone.now() - timedelta(seconds=60)
             ).exists()
             if not recent:
+                cache.set(acct_rl_key, acct_count + 1, timeout=900)
                 challenge, code = PasswordResetChallenge.issue(user)
                 sent = send_password_reset_email(user.email, code, user.first_name or user.username)
                 if not sent:
@@ -354,6 +453,10 @@ class PasswordResetConfirmView(views.APIView):
     throttle_scope = 'password_reset_confirm'
 
     def post(self, request):
+        email_hint = str(request.data.get('email', '')).strip().lower() if isinstance(request.data, dict) else ''
+        turnstile_err = _verify_turnstile_for_request(request, 'reset_password', identifier=email_hint)
+        if turnstile_err is not None:
+            return turnstile_err
         serializer = PasswordResetConfirmSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.validated_data['user']
@@ -386,6 +489,7 @@ class LoginView(views.APIView):
     permission_classes = [permissions.AllowAny]
     throttle_classes = [CafeKhojScopedRateThrottle]
     throttle_scope = 'login'
+    require_admin_role = False
 
     def post(self, request):
         if not isinstance(request.data, dict):
@@ -405,9 +509,23 @@ class LoginView(views.APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        turnstile_action = 'admin_login' if self.require_admin_role else 'login'
+        turnstile_err = _verify_turnstile_for_request(request, turnstile_action, identifier=username)
+        if turnstile_err is not None:
+            return turnstile_err
+
         ip_addr = get_client_ip(request)
         lockout_remaining = get_login_lockout_remaining(username, ip_addr)
         if lockout_remaining > 0:
+            SecurityEvent.record(
+                event_type='login_locked',
+                severity='high',
+                ip_address=ip_addr,
+                identifier=username,
+                endpoint=request.path,
+                action=turnstile_action,
+                details={'retry_after': lockout_remaining},
+            )
             res = Response(
                 {
                     'error': f'Too many failed login attempts. Please try again in {lockout_remaining} seconds.',
@@ -426,8 +544,38 @@ class LoginView(views.APIView):
                 user = authenticate(username=user_obj.username, password=password)
 
         if not user:
+            target_user = User.objects.filter(Q(username__iexact=username) | Q(email__iexact=username)).first()
+            is_admin_target = bool(target_user and target_user.is_platform_admin())
             lock_seconds = record_login_failure(username, ip_addr)
+            SecurityEvent.record(
+                event_type='admin_login_failed' if is_admin_target else 'login_failed',
+                severity='high' if (is_admin_target or lock_seconds > 0) else 'warning',
+                ip_address=ip_addr,
+                identifier=username,
+                user=target_user,
+                endpoint=request.path,
+                action=turnstile_action,
+                details={'lock_seconds': lock_seconds},
+            )
             if lock_seconds > 0:
+                SecurityEvent.record(
+                    event_type='login_locked',
+                    severity='high',
+                    ip_address=ip_addr,
+                    identifier=username,
+                    user=target_user,
+                    endpoint=request.path,
+                    action=turnstile_action,
+                    details={'retry_after': lock_seconds},
+                )
+                if is_admin_target:
+                    AdminNotification.notify(
+                        title=f'Suspicious Admin Login Lockout: {username}',
+                        message=f'Repeated failed login attempts detected for administrator account from IP {ip_addr}.',
+                        severity='critical',
+                        notification_type='security_alert',
+                        link='/admin',
+                    )
                 res = Response(
                     {
                         'error': f'Too many failed login attempts. Please try again in {lock_seconds} seconds.',
@@ -440,6 +588,22 @@ class LoginView(views.APIView):
             return Response(
                 {'error': 'Invalid credentials. Please check your username/email and password.'},
                 status=status.HTTP_401_UNAUTHORIZED
+            )
+
+        if self.require_admin_role and not user.is_platform_admin():
+            SecurityEvent.record(
+                event_type='admin_login_failed',
+                severity='high',
+                ip_address=ip_addr,
+                identifier=username,
+                user=user,
+                endpoint=request.path,
+                action='admin_login',
+                details={'reason': 'non_admin_role'},
+            )
+            return Response(
+                {'error': 'Administrator privileges are required.'},
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         if user.is_suspended:
@@ -463,6 +627,46 @@ class LoginView(views.APIView):
             }, status=status.HTTP_403_FORBIDDEN)
 
         clear_login_failures(username, ip_addr)
+
+        if user.is_platform_admin() and getattr(settings, 'ADMIN_MFA_REQUIRED', False):
+            otp_code = str(request.data.get('otp_code') or '').strip()
+            if not otp_code:
+                plain_code = EmailOTP.generate_otp(email=user.email, user=user)
+                send_otp_verification_email(
+                    recipient_email=user.email,
+                    otp_code=plain_code,
+                    recipient_name=user.first_name or user.username,
+                )
+                SecurityEvent.record(
+                    event_type='admin_mfa_required',
+                    severity='info',
+                    ip_address=ip_addr,
+                    identifier=user.email,
+                    user=user,
+                    endpoint=request.path,
+                    action='admin_mfa',
+                )
+                return Response(
+                    {
+                        'error': 'Administrator multi-factor verification code sent to your email.',
+                        'requires_admin_mfa': True,
+                        'email': user.email,
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            is_valid, msg = EmailOTP.verify_otp(user.email, otp_code)
+            if not is_valid:
+                SecurityEvent.record(
+                    event_type='admin_login_failed',
+                    severity='high',
+                    ip_address=ip_addr,
+                    identifier=user.email,
+                    user=user,
+                    endpoint=request.path,
+                    action='admin_mfa',
+                    details={'reason': 'invalid_mfa_otp'},
+                )
+                return Response({'error': msg}, status=status.HTTP_401_UNAUTHORIZED)
 
         # -------------------------------------------------------------
         # Operator Device Authorization Policy (1 active authorized device)
@@ -530,6 +734,26 @@ class LoginView(views.APIView):
         refresh = RefreshToken.for_user(user)
         if user.password_changed_at:
             refresh['password_version'] = int(user.password_changed_at.timestamp())
+
+        access_max_age = None
+        refresh_max_age = None
+        if user.is_platform_admin():
+            admin_access_lt = timedelta(minutes=int(getattr(settings, 'ADMIN_ACCESS_TOKEN_LIFETIME_MINUTES', 30)))
+            admin_refresh_lt = timedelta(hours=int(getattr(settings, 'ADMIN_REFRESH_TOKEN_LIFETIME_HOURS', 12)))
+            refresh.set_exp(lifetime=admin_refresh_lt)
+            refresh.access_token.set_exp(lifetime=admin_access_lt)
+            access_max_age = int(admin_access_lt.total_seconds())
+            refresh_max_age = int(admin_refresh_lt.total_seconds())
+            SecurityEvent.record(
+                event_type='admin_login_success',
+                severity='info',
+                ip_address=ip_addr,
+                identifier=user.email,
+                user=user,
+                endpoint=request.path,
+                action='admin_login' if self.require_admin_role else 'login',
+            )
+
         access_str = str(refresh.access_token)
         refresh_str = str(refresh)
         get_token(request)
@@ -540,7 +764,18 @@ class LoginView(views.APIView):
             'refresh': refresh_str,
             'message': 'Login successful.'
         })
-        return _set_auth_cookies(res, access_str, refresh_str)
+        return _set_auth_cookies(
+            res,
+            access_str,
+            refresh_str,
+            access_max_age=access_max_age,
+            refresh_max_age=refresh_max_age,
+        )
+
+
+class AdminLoginView(LoginView):
+    throttle_scope = 'admin_login'
+    require_admin_role = True
 
 
 class CookieTokenRefreshView(views.APIView):
@@ -924,3 +1159,49 @@ class AuditLogListView(generics.ListAPIView):
     permission_classes = [permissions.IsAdminUser]
     serializer_class = AuditLogSerializer
     queryset = AuditLog.objects.all().order_by('-created_at')
+
+
+class AdminSecurityEventsView(views.APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        if not request.user.is_platform_admin():
+            return Response({'error': 'Platform administrator access required.'}, status=status.HTTP_403_FORBIDDEN)
+
+        since_24h = timezone.now() - timedelta(hours=24)
+        recent_qs = SecurityEvent.objects.select_related('user').order_by('-created_at')
+        events = [
+            {
+                'id': ev.id,
+                'event_type': ev.event_type,
+                'severity': ev.severity,
+                'ip_address': ev.ip_address,
+                'identifier': ev.identifier,
+                'username': ev.user.username if ev.user else None,
+                'endpoint': ev.endpoint,
+                'action': ev.action,
+                'details': ev.details,
+                'created_at': ev.created_at,
+            }
+            for ev in recent_qs[:50]
+        ]
+
+        summary_24h = {
+            'failed_logins': SecurityEvent.objects.filter(
+                event_type__in=('login_failed', 'admin_login_failed'),
+                created_at__gte=since_24h,
+            ).count(),
+            'lockouts': SecurityEvent.objects.filter(
+                event_type='login_locked',
+                created_at__gte=since_24h,
+            ).count(),
+            'turnstile_failures': SecurityEvent.objects.filter(
+                event_type__in=('turnstile_failed', 'turnstile_replayed'),
+                created_at__gte=since_24h,
+            ).count(),
+            'admin_logins': SecurityEvent.objects.filter(
+                event_type='admin_login_success',
+                created_at__gte=since_24h,
+            ).count(),
+        }
+        return Response({'summary_24h': summary_24h, 'events': events})

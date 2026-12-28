@@ -9,7 +9,7 @@ Deployment remains **BLOCKED (NOT READY)** until every required item below has v
 - [ ] Run `npm audit` in CI on the exact release commit and archive the full JSON report.
 - [x] Implement atomic Redis Lua sliding-window rate limiter (`RedisAtomicRateLimiter`) with server-side `TIME`, burst+sustained rules, per-user/IP keying, `Retry-After`, bounded TTLs, timeouts, reconnect, and fail-closed defaults.
 - [x] Add isolated `redis:7-alpine` CI job (`redis-throttle-tests`) to `.github/workflows/security-checks.yml`.
-- [ ] Execute and pass the `redis-throttle-tests` CI job on the release commit; record Redis version, 10-process worker count, accepted=5, rejected=5.
+- [ ] Authenticate GitHub CLI (`gh auth login`), run `gh workflow run security-checks.yml --ref security/final-production-readiness-2026-12-25`, and archive run ID, Redis version, and test artifacts.
 - [x] Confirm local backend suite passes (`142` in full run: `133 passed, 9 skipped`; plus new `test_10_all_or_nothing_multi_rule_does_not_consume_other_rule` bringing Redis integration tests to `10`).
 - [x] Confirm Django `check` (0 issues), `makemigrations --check --dry-run` (no changes), and `check --deploy` (only intentional `security.W021` warning).
 - [x] Confirm frontend `npx tsc --noEmit` and `npm run build` pass.
