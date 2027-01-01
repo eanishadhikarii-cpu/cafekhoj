@@ -590,6 +590,51 @@ export const api = {
     request<any[]>(`/admin-api/subscriptions/history/${q ? `?q=${encodeURIComponent(q)}` : ''}`),
   getAdminSecurityEvents: () => request<any>('/admin-api/security-events/'),
 
+  // Master Business Directory (Admin)
+  getAdminDirectoryOverview: () => request<any>('/admin-api/directory/overview/'),
+  getAdminDirectoryBusinesses: (params?: {
+    q?: string;
+    city?: string;
+    business_type?: string;
+    listing_status?: string;
+    operational_status?: string;
+    page?: number;
+  }) => {
+    const q = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '') q.append(k, String(v));
+      });
+    }
+    const qs = q.toString();
+    return request<any>(`/admin-api/directory/businesses/${qs ? `?${qs}` : ''}`);
+  },
+  createAdminDirectoryBusiness: (data: Record<string, any>) =>
+    request<any>('/admin-api/directory/businesses/', { method: 'POST', body: JSON.stringify(data) }),
+  updateAdminDirectoryBusiness: (id: number, data: Record<string, any>) =>
+    request<any>(`/admin-api/directory/businesses/${id}/`, { method: 'PATCH', body: JSON.stringify(data) }),
+  archiveAdminDirectoryBusiness: (id: number) =>
+    request<any>(`/admin-api/directory/businesses/${id}/`, { method: 'DELETE' }),
+  transitionAdminDirectoryStatus: (
+    id: number,
+    data: { listing_status?: string; operational_status?: string; reason?: string }
+  ) => request<any>(`/admin-api/directory/businesses/${id}/status/`, { method: 'POST', body: JSON.stringify(data) }),
+  getAdminDirectoryHistory: (id: number) =>
+    request<any[]>(`/admin-api/directory/businesses/${id}/history/`),
+  mergeAdminDirectoryBusiness: (sourceId: number, targetId: number) =>
+    request<any>(`/admin-api/directory/businesses/${sourceId}/merge/`, {
+      method: 'POST',
+      body: JSON.stringify({ target_id: targetId }),
+    }),
+  bulkAdminDirectoryStatus: (data: {
+    cafe_ids: number[];
+    listing_status?: string;
+    operational_status?: string;
+    reason?: string;
+  }) => request<any>('/admin-api/directory/bulk-status/', { method: 'POST', body: JSON.stringify(data) }),
+  getAdminDirectoryExportUrl: () => `${API_BASE}/admin-api/directory/export-csv/`,
+  getAdminDirectoryTemplateUrl: () => `${API_BASE}/admin-api/directory/csv-template/`,
+
   // Analytics Tracking
   trackEvent: (event_type: string, cafe_id?: number, metadata: Record<string, any> = {}) => {
     let session = sessionStorage.getItem('cafekhoj_session');

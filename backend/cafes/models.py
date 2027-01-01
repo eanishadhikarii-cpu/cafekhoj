@@ -1,3 +1,4 @@
+import uuid
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
 from django.utils.text import slugify
@@ -93,14 +94,64 @@ class Cafe(models.Model):
         ('archived', 'Archived'),
     )
 
-    name = models.CharField(max_length=200)
+    LISTING_STATUS_CHOICES = (
+        ('UNVERIFIED', 'Unverified'),
+        ('CLAIMED', 'Claimed'),
+        ('VERIFIED', 'Verified'),
+    )
+
+    OPERATIONAL_STATUS_CHOICES = (
+        ('ACTIVE', 'Active'),
+        ('TEMPORARILY_CLOSED', 'Temporarily Closed'),
+        ('PERMANENTLY_CLOSED', 'Permanently Closed'),
+        ('ARCHIVED', 'Archived'),
+    )
+
+    BUSINESS_TYPE_CHOICES = (
+        ('cafe', 'Cafe'),
+        ('coffee_shop', 'Coffee Shop'),
+        ('restaurant', 'Restaurant'),
+        ('fast_food', 'Fast-Food Outlet'),
+        ('bakery', 'Bakery'),
+        ('dessert_shop', 'Dessert Shop'),
+        ('ice_cream_parlour', 'Ice Cream Parlour'),
+        ('juice_bar', 'Juice Bar'),
+        ('bubble_tea', 'Bubble Tea Shop'),
+        ('tea_shop', 'Tea Shop / Chiya Pasal'),
+        ('lounge', 'Lounge'),
+        ('khaja_ghar', 'Khaja Ghar'),
+        ('local_eatery', 'Local Eatery'),
+        ('food_court', 'Food Court'),
+        ('other', 'Other Food & Beverage'),
+    )
+
+    DATA_SOURCE_CHOICES = (
+        ('google_maps', 'Google Maps'),
+        ('official_website', 'Official Website'),
+        ('facebook', 'Facebook'),
+        ('instagram', 'Instagram'),
+        ('public_directory', 'Public Directory'),
+        ('manual_submission', 'Manual Submission'),
+        ('other', 'Other'),
+    )
+
+    directory_uuid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
+    name = models.CharField(max_length=200, db_index=True)
     cafe_code = models.CharField(
         max_length=20, unique=True, db_index=True, editable=False, null=True, blank=True
     )
     slug = models.SlugField(max_length=240, unique=True, blank=True)
+    business_type = models.CharField(
+        max_length=40, choices=BUSINESS_TYPE_CHOICES, default='cafe', db_index=True
+    )
+    subcategory = models.CharField(max_length=100, blank=True, default='')
     tagline = models.CharField(max_length=255, blank=True)
     description = models.TextField()
     address = models.CharField(max_length=255)
+    municipality = models.CharField(max_length=120, blank=True, default='')
+    ward_number = models.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(35)]
+    )
     location = models.ForeignKey(Location, on_delete=models.PROTECT, related_name='cafes')
     latitude = models.DecimalField(
         max_digits=10,
@@ -124,6 +175,12 @@ class Cafe(models.Model):
     social_facebook = models.CharField(max_length=100, blank=True)
     
     price_range = models.CharField(max_length=20, choices=PRICE_CHOICES, default='moderate')
+    listing_status = models.CharField(
+        max_length=20, choices=LISTING_STATUS_CHOICES, default='UNVERIFIED', db_index=True
+    )
+    operational_status = models.CharField(
+        max_length=25, choices=OPERATIONAL_STATUS_CHOICES, default='ACTIVE', db_index=True
+    )
     verification_status = models.CharField(
         max_length=30, choices=VERIFICATION_STATUS_CHOICES, default='unverified'
     )
@@ -163,9 +220,19 @@ class Cafe(models.Model):
     )
     
     # Import tracking & attribution
+    data_source = models.CharField(
+        max_length=40, choices=DATA_SOURCE_CHOICES, default='manual_submission'
+    )
     source = models.CharField(max_length=100, default='CafeKhoj Curated Directory', blank=True)
     source_record_id = models.CharField(max_length=100, blank=True)
+    verified_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='verified_businesses'
+    )
     last_verified_at = models.DateTimeField(null=True, blank=True)
+    last_confirmed_at = models.DateTimeField(null=True, blank=True)
+    merged_into = models.ForeignKey(
+        'self', on_delete=models.SET_NULL, null=True, blank=True, related_name='merged_duplicates'
+    )
     
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -175,10 +242,16 @@ class Cafe(models.Model):
         indexes = [
             models.Index(fields=['slug']),
             models.Index(fields=['publication_status', 'verification_status']),
+            models.Index(fields=['listing_status', 'operational_status']),
+            models.Index(fields=['business_type', 'listing_status']),
             models.Index(fields=['latitude', 'longitude']),
         ]
 
     def save(self, *args, **kwargs):
+        if self.listing_status == 'VERIFIED' and self.verification_status != 'verified':
+            self.verification_status = 'verified'
+        elif self.verification_status == 'verified' and self.listing_status != 'VERIFIED':
+            self.listing_status = 'VERIFIED'
         if not self.cafe_code:
             self.cafe_code = CafeIdSequence.next_cafe_code()
         elif self.pk:
@@ -196,8 +269,74 @@ class Cafe(models.Model):
             self.slug = slug
         super().save(*args, **kwargs)
 
+    @classmethod
+    def find_potential_duplicates(
+        cls,
+        name: str,
+        city: str = '',
+        address: str = '',
+        phone: str = '',
+        latitude: float | None = None,
+        longitude: float | None = None,
+        exclude_pk: int | None = None,
+    ):
+        """
+        Detect potential duplicate businesses without relying on name alone:
+        1. Matching normalized phone number (when >= 7 digits).
+        2. Matching name + city + street/address prefix.
+        3. Matching name + close coordinates (~50m bounding box).
+        """
+        from django.db.models import Q
+
+        qs = cls.objects.exclude(operational_status='ARCHIVED')
+        if exclude_pk:
+            qs = qs.exclude(pk=exclude_pk)
+
+        conditions = Q()
+        clean_phone = ''.join(ch for ch in (phone or '') if ch.isdigit())
+        if len(clean_phone) >= 7:
+            conditions |= Q(phone__endswith=clean_phone[-7:])
+
+        clean_name = (name or '').strip()
+        clean_city = (city or '').strip()
+        clean_addr = (address or '').strip()
+        if clean_name and clean_city and clean_addr:
+            conditions |= (
+                Q(name__iexact=clean_name)
+                & Q(location__city__iexact=clean_city)
+                & Q(address__icontains=clean_addr[:20])
+            )
+
+        if clean_name and latitude is not None and longitude is not None:
+            conditions |= (
+                Q(name__iexact=clean_name)
+                & Q(latitude__gte=latitude - 0.0005, latitude__lte=latitude + 0.0005)
+                & Q(longitude__gte=longitude - 0.0005, longitude__lte=longitude + 0.0005)
+            )
+
+        if not conditions:
+            return cls.objects.none()
+        return qs.filter(conditions).select_related('location').distinct()[:10]
+
     def __str__(self):
         return f"{self.name} ({self.location.city})"
+
+
+class BusinessStatusHistory(models.Model):
+    cafe = models.ForeignKey(Cafe, on_delete=models.CASCADE, related_name='status_history')
+    previous_status = models.CharField(max_length=30)
+    new_status = models.CharField(max_length=30)
+    changed_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='business_status_changes'
+    )
+    reason = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.cafe.name}: {self.previous_status} -> {self.new_status}"
 
 
 class CafeFacility(models.Model):

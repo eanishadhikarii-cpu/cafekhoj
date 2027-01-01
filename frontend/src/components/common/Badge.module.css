@@ -1,0 +1,55 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: var(--ck-radius-pill);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.verified {
+  background: var(--ck-success-soft);
+  color: var(--ck-success);
+  border: 1px solid #B7DFC7;
+}
+
+.claimed {
+  background: var(--ck-accent-soft);
+  color: var(--ck-accent-text);
+  border: 1px solid #F2CCA0;
+}
+
+.unverified {
+  background: var(--ck-secondary);
+  color: var(--ck-text-muted);
+  border: 1px solid var(--ck-border-strong);
+  font-size: 0.7rem;
+}
+
+.sample {
+  background: #FFF8EB;
+  color: #7C4A03;
+  border: 1px solid #F0D49A;
+  font-size: 0.7rem;
+}
+
+.sponsored {
+  background: var(--ck-accent-soft);
+  color: var(--ck-accent-text);
+  border: 1px solid #F2CCA0;
+}
+
+.price {
+  background: var(--ck-bg);
+  color: var(--ck-text);
+  border: 1px solid var(--ck-border);
+}
+
+.status {
+  background: var(--ck-secondary);
+  color: var(--ck-text);
+  border: 1px solid var(--ck-border);
+}

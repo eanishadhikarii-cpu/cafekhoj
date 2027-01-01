@@ -11,7 +11,7 @@ from core.throttling import CafeKhojScopedRateThrottle
 
 from .models import (
     Category, Facility, Cafe, CafePhoto, OpeningHour,
-    MenuCategory, MenuItem, CafeChangeRequest
+    MenuCategory, MenuItem, CafeChangeRequest, BusinessStatusHistory
 )
 from .serializers import (
     CategorySerializer, FacilitySerializer, CafeListSerializer,
@@ -21,7 +21,7 @@ from .serializers import (
 from .google_places import sync_cafe_google_places
 from reviews.models import Favourite
 from business.models import BusinessMembership
-from core.models import Location, AdminNotification
+from core.models import Location, AdminNotification, AuditLog
 from core.cloudinary_service import (
     CloudinaryConfigurationError,
     CloudinaryUploadError,
@@ -68,6 +68,7 @@ class CafeListView(generics.ListAPIView):
     def get_queryset(self):
         qs = (
             Cafe.objects.filter(publication_status='published')
+            .exclude(operational_status='ARCHIVED')
             .select_related('location')
             .prefetch_related('categories', 'facilities', 'opening_hours')
         )
@@ -100,10 +101,18 @@ class CafeListView(generics.ListAPIView):
             except ValueError:
                 pass
 
-        # Filter by verification status
+        # Filter by verification status or master listing status
         verified = self.request.query_params.get('verified')
         if verified is not None and verified.lower() in ('true', '1'):
-            qs = qs.filter(verification_status='verified')
+            qs = qs.filter(Q(verification_status='verified') | Q(listing_status='VERIFIED'))
+
+        listing_status = (self.request.query_params.get('listing_status') or '').strip().upper()
+        if listing_status in ('UNVERIFIED', 'CLAIMED', 'VERIFIED'):
+            qs = qs.filter(listing_status=listing_status)
+
+        business_type = (self.request.query_params.get('business_type') or '').strip()
+        if business_type:
+            qs = qs.filter(business_type=business_type)
 
         # Filter to cafes with valid coordinates (used by interactive map)
         has_coords = self.request.query_params.get('has_coordinates')
@@ -221,7 +230,7 @@ class CafeDetailView(views.APIView):
         related = Cafe.objects.filter(
             publication_status='published',
             location=cafe.location
-        ).exclude(id=cafe.id)[:4]
+        ).exclude(operational_status='ARCHIVED').exclude(id=cafe.id)[:4]
         data['related_cafes'] = CafeListSerializer(related, many=True).data
 
         return Response(data)
@@ -249,6 +258,7 @@ class CafeNearbyView(views.APIView):
                 latitude__isnull=False,
                 longitude__isnull=False,
             )
+            .exclude(operational_status='ARCHIVED')
             .select_related('location')
             .prefetch_related('categories', 'facilities', 'opening_hours')
         )
@@ -354,6 +364,7 @@ class AdminCafeReviewView(views.APIView):
         admin_notes = request.data.get('admin_notes', '')
         rejection_reason = request.data.get('rejection_reason', '')
 
+        prev_listing_status = cafe.listing_status
         if action == 'publish':
             cafe.publication_status = 'published'
         elif action == 'reject':
@@ -363,15 +374,35 @@ class AdminCafeReviewView(views.APIView):
             cafe.publication_status = 'suspended'
         elif action == 'verify':
             cafe.verification_status = 'verified'
+            cafe.listing_status = 'VERIFIED'
+            cafe.verified_by = request.user
             cafe.last_verified_at = timezone.now()
+            cafe.last_confirmed_at = timezone.now()
         elif action == 'unverify':
             cafe.verification_status = 'unverified'
+            cafe.listing_status = 'UNVERIFIED'
         else:
             return Response({'error': f"Invalid action '{action}'."}, status=status.HTTP_400_BAD_REQUEST)
 
         if admin_notes:
             cafe.admin_notes = admin_notes
         cafe.save()
+
+        if cafe.listing_status != prev_listing_status:
+            BusinessStatusHistory.objects.create(
+                cafe=cafe,
+                previous_status=prev_listing_status,
+                new_status=cafe.listing_status,
+                changed_by=request.user,
+                reason=admin_notes or f'Admin action: {action}',
+            )
+            AuditLog.objects.create(
+                actor_user=request.user,
+                action=f'directory_status_{action}',
+                entity_type='Cafe',
+                entity_id=str(cafe.id),
+                details={'previous_status': prev_listing_status, 'new_status': cafe.listing_status},
+            )
 
         return Response({
             'message': f"Cafe '{cafe.name}' updated successfully.",
@@ -704,7 +735,7 @@ class GlobalSearchView(views.APIView):
         cafes = Cafe.objects.filter(
             Q(name__icontains=q) | Q(address__icontains=q) | Q(tagline__icontains=q),
             publication_status='published'
-        )[:6]
+        ).exclude(operational_status='ARCHIVED')[:6]
 
         categories = Category.objects.filter(
             Q(name__icontains=q) | Q(description__icontains=q)

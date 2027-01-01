@@ -30,7 +30,30 @@ export const AdminDashboardPage: React.FC = () => {
   const [editingLocationCafe, setEditingLocationCafe] = useState<Cafe | null>(null);
   const [securityData, setSecurityData] = useState<{ summary_24h?: any; events?: any[] } | null>(null);
   const [securityLoading, setSecurityLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<'overview' | 'cafes' | 'devices' | 'claims' | 'notifications' | 'administrators' | 'reports' | 'import' | 'subscriptions' | 'security'>('overview');
+  const [dirOverview, setDirOverview] = useState<any>(null);
+  const [dirBusinesses, setDirBusinesses] = useState<Cafe[]>([]);
+  const [dirLoading, setDirLoading] = useState(false);
+  const [dirQ, setDirQ] = useState('');
+  const [dirCity, setDirCity] = useState('');
+  const [dirStatus, setDirStatus] = useState('');
+  const [dirHistory, setDirHistory] = useState<{ cafeName: string; items: any[] } | null>(null);
+  const [showAddDirForm, setShowAddDirForm] = useState(false);
+  const [newDirBiz, setNewDirBiz] = useState({ name: '', address: '', city: 'Birtamode', business_type: 'cafe', phone: '', description: '' });
+  const [activeTab, setActiveTab] = useState<'overview' | 'directory' | 'cafes' | 'devices' | 'claims' | 'notifications' | 'administrators' | 'reports' | 'import' | 'subscriptions' | 'security'>('overview');
+
+  const loadDirectoryData = async (qVal = dirQ, cityVal = dirCity, statusVal = dirStatus) => {
+    setDirLoading(true);
+    try {
+      const [ov, listRes] = await Promise.all([
+        api.getAdminDirectoryOverview().catch(() => null),
+        api.getAdminDirectoryBusinesses({ q: qVal, city: cityVal, listing_status: statusVal }).catch(() => ({ results: [] })),
+      ]);
+      setDirOverview(ov);
+      setDirBusinesses(Array.isArray(listRes) ? listRes : (listRes?.results || []));
+    } finally {
+      setDirLoading(false);
+    }
+  };
 
   // Subscription management state
   const [subOverview, setSubOverview] = useState<any>(null);
@@ -390,6 +413,7 @@ export const AdminDashboardPage: React.FC = () => {
       <div className="flex items-center gap-2 border-b border-latte/60 pb-1 overflow-x-auto">
         {[
           { id: 'overview', label: 'Overview' },
+          { id: 'directory', label: 'Master Directory' },
           { id: 'cafes', label: `Cafes (${cafes.length})` },
           { id: 'devices', label: `Device Authorizations (${pendingDevices.length})` },
           { id: 'claims', label: `Claims (${pendingClaimsCount})` },
@@ -404,6 +428,7 @@ export const AdminDashboardPage: React.FC = () => {
             key={tab.id}
             onClick={() => {
               setActiveTab(tab.id as any);
+              if (tab.id === 'directory' && !dirOverview) loadDirectoryData();
               if (tab.id === 'subscriptions' && !subOverview) loadSubData();
               if (tab.id === 'security' && !securityData) {
                 setSecurityLoading(true);
@@ -1408,6 +1433,188 @@ export const AdminDashboardPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {activeTab === 'directory' && (
+        <div className="bg-white rounded-3xl p-6 border border-latte shadow-warm space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-serif text-xl font-bold text-espresso">Master Business Directory (Birtamode &amp; Damak)</h2>
+              <p className="text-xs text-subtext">Manage all discovered food &amp; beverage businesses across UNVERIFIED, CLAIMED, and VERIFIED states.</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAddDirForm((v) => !v)}
+                className="px-3.5 py-2 rounded-full text-xs font-bold bg-espresso text-cream hover:bg-espresso-700"
+              >
+                {showAddDirForm ? 'Close Form' : '+ Add Business'}
+              </button>
+              <a
+                href={api.getAdminDirectoryTemplateUrl()}
+                className="px-3.5 py-2 rounded-full text-xs font-bold border border-latte text-espresso hover:bg-cream-50"
+              >
+                CSV Template
+              </a>
+              <a
+                href={api.getAdminDirectoryExportUrl()}
+                className="px-3.5 py-2 rounded-full text-xs font-bold border border-latte text-espresso hover:bg-cream-50"
+              >
+                Export CSV
+              </a>
+            </div>
+          </div>
+
+          {dirOverview && (
+            <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2.5">
+              {[
+                { label: 'Total', val: dirOverview.total_businesses },
+                { label: 'Verified', val: dirOverview.verified_businesses },
+                { label: 'Claimed', val: dirOverview.claimed_businesses },
+                { label: 'Unverified', val: dirOverview.unverified_businesses },
+                { label: 'Active', val: dirOverview.active_businesses },
+                { label: 'Temp Closed', val: dirOverview.temporarily_closed_businesses },
+                { label: 'Perm Closed', val: dirOverview.permanently_closed_businesses },
+                { label: 'Birtamode', val: dirOverview.birtamode_businesses },
+                { label: 'Damak', val: dirOverview.damak_businesses },
+              ].map((s) => (
+                <div key={s.label} className="p-2.5 rounded-2xl bg-cream-50 border border-latte text-center">
+                  <div className="text-[11px] text-subtext">{s.label}</div>
+                  <div className="text-lg font-bold text-espresso">{s.val ?? 0}</div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {showAddDirForm && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  await api.createAdminDirectoryBusiness({
+                    ...newDirBiz,
+                    description: newDirBiz.description || `${newDirBiz.name} located at ${newDirBiz.address}, ${newDirBiz.city}.`,
+                  });
+                  setNewDirBiz({ name: '', address: '', city: 'Birtamode', business_type: 'cafe', phone: '', description: '' });
+                  setShowAddDirForm(false);
+                  loadDirectoryData();
+                } catch (err: any) {
+                  alert(err?.message || 'Failed to add business.');
+                }
+              }}
+              className="p-4 rounded-2xl bg-cream-50 border border-latte grid grid-cols-1 sm:grid-cols-3 gap-3"
+            >
+              <input required placeholder="Business Name" value={newDirBiz.name} onChange={(e) => setNewDirBiz({ ...newDirBiz, name: e.target.value })} className="p-2.5 rounded-xl border border-latte text-xs bg-white" />
+              <input required placeholder="Street Address" value={newDirBiz.address} onChange={(e) => setNewDirBiz({ ...newDirBiz, address: e.target.value })} className="p-2.5 rounded-xl border border-latte text-xs bg-white" />
+              <input required placeholder="City (e.g. Birtamode, Damak)" value={newDirBiz.city} onChange={(e) => setNewDirBiz({ ...newDirBiz, city: e.target.value })} className="p-2.5 rounded-xl border border-latte text-xs bg-white" />
+              <select value={newDirBiz.business_type} onChange={(e) => setNewDirBiz({ ...newDirBiz, business_type: e.target.value })} className="p-2.5 rounded-xl border border-latte text-xs bg-white">
+                <option value="cafe">Cafe</option>
+                <option value="coffee_shop">Coffee Shop</option>
+                <option value="restaurant">Restaurant</option>
+                <option value="bakery">Bakery</option>
+                <option value="tea_shop">Tea Shop / Chiya Pasal</option>
+                <option value="khaja_ghar">Khaja Ghar</option>
+                <option value="fast_food">Fast-Food Outlet</option>
+                <option value="dessert_shop">Dessert Shop</option>
+                <option value="lounge">Lounge</option>
+              </select>
+              <input placeholder="Phone" value={newDirBiz.phone} onChange={(e) => setNewDirBiz({ ...newDirBiz, phone: e.target.value })} className="p-2.5 rounded-xl border border-latte text-xs bg-white" />
+              <button type="submit" className="px-4 py-2 rounded-xl bg-caramel text-white text-xs font-bold hover:bg-caramel-600">
+                Save Unverified Listing
+              </button>
+            </form>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              placeholder="Search name, address, phone, CK-ID..."
+              value={dirQ}
+              onChange={(e) => setDirQ(e.target.value)}
+              className="flex-1 min-w-[200px] p-2.5 rounded-xl border border-latte text-xs bg-cream-50/50"
+            />
+            <select value={dirCity} onChange={(e) => setDirCity(e.target.value)} className="p-2.5 rounded-xl border border-latte text-xs bg-cream-50/50">
+              <option value="">All Cities</option>
+              <option value="Birtamode">Birtamode</option>
+              <option value="Damak">Damak</option>
+            </select>
+            <select value={dirStatus} onChange={(e) => setDirStatus(e.target.value)} className="p-2.5 rounded-xl border border-latte text-xs bg-cream-50/50">
+              <option value="">All Statuses</option>
+              <option value="VERIFIED">VERIFIED</option>
+              <option value="CLAIMED">CLAIMED</option>
+              <option value="UNVERIFIED">UNVERIFIED</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => loadDirectoryData(dirQ, dirCity, dirStatus)}
+              className="px-4 py-2.5 rounded-xl bg-espresso text-cream text-xs font-bold"
+            >
+              {dirLoading ? 'Loading...' : 'Filter'}
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-latte text-subtext">
+                  <th className="py-2 pr-3">ID</th>
+                  <th className="py-2 pr-3">Business</th>
+                  <th className="py-2 pr-3">Type</th>
+                  <th className="py-2 pr-3">City</th>
+                  <th className="py-2 pr-3">Listing Status</th>
+                  <th className="py-2 pr-3">Operational</th>
+                  <th className="py-2 pr-3">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {dirBusinesses.map((b) => (
+                  <tr key={b.id} className="border-b border-latte/40">
+                    <td className="py-2 pr-3 font-mono">{b.cafe_code}</td>
+                    <td className="py-2 pr-3 font-bold text-espresso">{b.name}</td>
+                    <td className="py-2 pr-3">{b.business_type || 'cafe'}</td>
+                    <td className="py-2 pr-3">{b.location?.city}</td>
+                    <td className="py-2 pr-3 font-bold">{b.listing_status || 'UNVERIFIED'}</td>
+                    <td className="py-2 pr-3">{b.operational_status || 'ACTIVE'}</td>
+                    <td className="py-2 pr-3 flex flex-wrap gap-1.5">
+                      {b.listing_status !== 'VERIFIED' ? (
+                        <button type="button" onClick={() => api.transitionAdminDirectoryStatus(b.id, { listing_status: 'VERIFIED' }).then(() => loadDirectoryData())} className="px-2 py-1 rounded bg-emerald-50 text-emerald-700 font-semibold">Verify</button>
+                      ) : (
+                        <button type="button" onClick={() => api.transitionAdminDirectoryStatus(b.id, { listing_status: 'UNVERIFIED' }).then(() => loadDirectoryData())} className="px-2 py-1 rounded bg-amber-50 text-amber-800 font-semibold">Unverify</button>
+                      )}
+                      <button type="button" onClick={() => api.transitionAdminDirectoryStatus(b.id, { operational_status: 'TEMPORARILY_CLOSED' }).then(() => loadDirectoryData())} className="px-2 py-1 rounded bg-cream-100 text-espresso font-semibold">Temp Close</button>
+                      <button type="button" onClick={() => api.getAdminDirectoryHistory(b.id).then((items) => setDirHistory({ cafeName: b.name, items }))} className="px-2 py-1 rounded bg-cream-100 text-caramel font-semibold">History</button>
+                      <button type="button" onClick={() => api.archiveAdminDirectoryBusiness(b.id).then(() => loadDirectoryData())} className="px-2 py-1 rounded bg-rose-50 text-rose-700 font-semibold">Archive</button>
+                    </td>
+                  </tr>
+                ))}
+                {dirBusinesses.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="py-6 text-center text-subtext">No directory businesses matched your filters.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {dirHistory && (
+            <div className="p-4 rounded-2xl bg-cream-50 border border-latte space-y-2">
+              <div className="flex items-center justify-between">
+                <strong className="text-xs text-espresso">Status History: {dirHistory.cafeName}</strong>
+                <button type="button" onClick={() => setDirHistory(null)} className="text-xs text-caramel font-bold">Close</button>
+              </div>
+              {dirHistory.items.length === 0 ? (
+                <p className="text-xs text-subtext">No status transitions recorded.</p>
+              ) : (
+                <ul className="space-y-1 text-xs">
+                  {dirHistory.items.map((h: any) => (
+                    <li key={h.id}>
+                      <span className="font-mono">{h.previous_status} → {h.new_status}</span> ({h.changed_by_username || 'system'}) — {h.reason}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -180,7 +180,9 @@ export const CafeDetailPage: React.FC = () => {
     );
   }
 
-  const isVerified = cafe.verification_status === 'verified';
+  const isVerified = cafe.listing_status === 'VERIFIED' || cafe.verification_status === 'verified';
+  const isClaimed = !isVerified && cafe.listing_status === 'CLAIMED';
+  const isUnverified = !isVerified && !isClaimed;
   const rawCoverUrl = cafe.cover_image_url || FALLBACK_CAFE_IMAGE;
   const coverUrl = getOptimizedImageUrl(rawCoverUrl, { width: 1400, crop: 'limit' });
   const coverSrcSet = getResponsiveSrcSet(rawCoverUrl, [600, 1000, 1400]);
@@ -208,6 +210,8 @@ export const CafeDetailPage: React.FC = () => {
             <div className="space-y-2">
               <div className="flex items-center gap-2 flex-wrap">
                 {isVerified && <Badge type="verified" />}
+                {isClaimed && <Badge type="claimed" />}
+                {isUnverified && <Badge type="unverified" />}
                 {cafe.is_sample_data && <Badge type="sample" />}
                 <Badge type="price" text={cafe.price_range} />
                 {cafe.categories?.map((cat) => (
@@ -422,6 +426,33 @@ export const CafeDetailPage: React.FC = () => {
                     <span>Get Directions (OpenStreetMap)</span>
                   </a>
                 </div>
+              </div>
+
+              {/* Directory Trust & Verification Notice */}
+              <div
+                style={{
+                  padding: '16px 20px',
+                  borderRadius: '16px',
+                  background: isVerified ? '#EAF5EE' : isClaimed ? '#FDF3E7' : '#F5F1E8',
+                  border: '1px solid #CBD3C8',
+                  fontSize: '0.78rem',
+                  color: '#202820',
+                }}
+              >
+                <strong style={{ display: 'block', marginBottom: 4 }}>
+                  {isVerified
+                    ? 'Verified Listing'
+                    : isClaimed
+                    ? 'Claimed by Business Owner'
+                    : 'Unverified Directory Listing'}
+                </strong>
+                <span>
+                  {isVerified
+                    ? 'Business details, address, and status have been reviewed and confirmed by CafeKhoj.'
+                    : isClaimed
+                    ? 'An owner claim has been approved for this business; full administrator verification is still pending.'
+                    : 'Discovered in the CafeKhoj Master Directory. Hours, phone, and menu details are not yet confirmed by an administrator.'}
+                </span>
               </div>
 
               {/* Owner Claim Banner */}

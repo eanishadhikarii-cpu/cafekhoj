@@ -38,10 +38,10 @@ export default {
           300: '#D7BE9E',
         },
         caramel: {
-          DEFAULT: '#C7834B',
-          400: '#D89862',
-          500: '#C7834B',
-          600: '#AC6A34',
+          DEFAULT: '#9A5518',
+          400: '#B86E2B',
+          500: '#9A5518',
+          600: '#7D4210',
         },
         sage: {
           DEFAULT: '#8A9A78',

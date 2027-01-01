@@ -32,7 +32,7 @@ from .security.turnstile import verify_turnstile_token
 from core.throttling import CafeKhojScopedRateThrottle, get_client_ip
 from cafes.models import Cafe, Category, Facility, OpeningHour, MenuItem, MenuCategory
 from reviews.models import Review, ReviewReport
-from core.models import User, Location, AuditLog, AnalyticsEvent
+from core.models import User, Location, AuditLog, AnalyticsEvent, AdminNotification
 
 
 class BusinessClaimCreateListView(generics.ListCreateAPIView):
@@ -57,10 +57,27 @@ class BusinessClaimCreateListView(generics.ListCreateAPIView):
             raise serializers.ValidationError({'turnstile_token': t_res.message})
         user = self.request.user
         cafe = serializer.validated_data['cafe']
-        # Check if already claimed or pending
-        if BusinessClaim.objects.filter(cafe=cafe, claimant=user, status='pending').exists():
-            raise serializers.ValidationError("You already have a pending claim for this cafe.")
-        serializer.save(claimant=user)
+        with transaction.atomic():
+            locked_cafe = Cafe.objects.select_for_update().get(pk=cafe.pk)
+            if BusinessClaim.objects.filter(cafe=locked_cafe, claimant=user, status='pending').exists():
+                raise serializers.ValidationError("You already have a pending claim for this cafe.")
+            if BusinessMembership.objects.filter(cafe=locked_cafe, user=user).exists():
+                raise serializers.ValidationError("You already manage this business.")
+            claim = serializer.save(claimant=user)
+        AdminNotification.notify(
+            title=f'New Ownership Claim: {cafe.name}',
+            message=f'{user.username} submitted an ownership claim for {cafe.name} ({cafe.cafe_code}).',
+            severity='warning',
+            notification_type='business_claim_pending',
+            link='/admin',
+        )
+        AuditLog.objects.create(
+            actor_user=user,
+            action='submit_business_claim',
+            entity_type='BusinessClaim',
+            entity_id=str(claim.id),
+            details={'cafe_id': cafe.id, 'cafe_code': cafe.cafe_code},
+        )
 
 
 class BusinessDashboardView(views.APIView):
@@ -1215,6 +1232,8 @@ class AdminClaimReviewView(views.APIView):
             return Response({'error': 'Decision must be either "approve" or "reject".'}, status=status.HTTP_400_BAD_REQUEST)
 
         with transaction.atomic():
+            claim = get_object_or_404(BusinessClaim.objects.select_for_update(), pk=pk)
+            locked_cafe = Cafe.objects.select_for_update().get(pk=claim.cafe_id)
             claim.reviewed_by = request.user
             claim.reviewed_at = timezone.now()
             claim.admin_notes = admin_notes
@@ -1222,35 +1241,77 @@ class AdminClaimReviewView(views.APIView):
             if decision == 'approve':
                 claim.status = 'approved'
                 claim.save()
-                
+
                 # Add membership
                 BusinessMembership.objects.get_or_create(
                     cafe=claim.cafe,
                     user=claim.claimant,
                     defaults={'role': 'owner'}
                 )
-                
-                # Mark cafe verified
-                claim.cafe.verification_status = 'verified'
-                claim.cafe.last_verified_at = timezone.now()
-                claim.cafe.save()
 
-                # Upgrade claimant role to business
+                # Ownership claim approval sets CLAIMED (keep VERIFIED separate from claim approval)
+                prev_status = claim.cafe.listing_status
+                if claim.cafe.listing_status == 'UNVERIFIED':
+                    claim.cafe.listing_status = 'CLAIMED'
+                    claim.cafe.save(update_fields=['listing_status', 'updated_at'])
+                    from cafes.models import BusinessStatusHistory
+                    BusinessStatusHistory.objects.create(
+                        cafe=claim.cafe,
+                        previous_status=prev_status,
+                        new_status='CLAIMED',
+                        changed_by=request.user,
+                        reason=admin_notes or f'Ownership claim #{claim.id} approved',
+                    )
+
+                # Upgrade claimant role to business/operator
                 if claim.claimant.role == 'customer':
                     claim.claimant.role = 'business'
-                    claim.claimant.save()
+                    claim.claimant.save(update_fields=['role'])
+
+                create_notification(
+                    recipient=claim.claimant,
+                    cafe=claim.cafe,
+                    notification_type='claim_approved',
+                    title=f'Ownership Claim Approved: {claim.cafe.name}',
+                    message='Your ownership claim has been approved. You can now manage your business profile.',
+                    action_url='/business/dashboard',
+                )
 
                 AuditLog.objects.create(
                     actor_user=request.user,
                     action='approve_business_claim',
                     entity_type='BusinessClaim',
                     entity_id=str(claim.id),
-                    details={'cafe_name': claim.cafe.name, 'claimant': claim.claimant.username}
+                    details={'cafe_name': claim.cafe.name, 'claimant': claim.claimant.username, 'listing_status': claim.cafe.listing_status}
                 )
             else:
                 claim.status = 'rejected'
                 claim.rejection_reason = rejection_reason
                 claim.save()
+
+                # If no approved claims remain and listing was CLAIMED, revert to UNVERIFIED
+                if claim.cafe.listing_status == 'CLAIMED' and not BusinessClaim.objects.filter(
+                    cafe=claim.cafe, status='approved'
+                ).exists():
+                    claim.cafe.listing_status = 'UNVERIFIED'
+                    claim.cafe.save(update_fields=['listing_status', 'updated_at'])
+                    from cafes.models import BusinessStatusHistory
+                    BusinessStatusHistory.objects.create(
+                        cafe=claim.cafe,
+                        previous_status='CLAIMED',
+                        new_status='UNVERIFIED',
+                        changed_by=request.user,
+                        reason=rejection_reason or f'Ownership claim #{claim.id} rejected',
+                    )
+
+                create_notification(
+                    recipient=claim.claimant,
+                    cafe=claim.cafe,
+                    notification_type='claim_rejected',
+                    title=f'Ownership Claim Rejected: {claim.cafe.name}',
+                    message=rejection_reason or 'Your ownership claim could not be verified.',
+                    action_url='/business/claim',
+                )
 
                 AuditLog.objects.create(
                     actor_user=request.user,
@@ -1395,20 +1456,45 @@ class AdminCSVImportView(views.APIView):
             if price_range not in ('budget', 'moderate', 'premium'):
                 price_range = 'moderate'
 
-            # Duplicate check by name & city
-            if Cafe.objects.filter(name__iexact=name, location__city__iexact=city).exists():
-                errors.append({'row': row_idx, 'error': f"Duplicate cafe: '{name}' already exists in '{city}'."})
+            # Duplicate check using multi-signal detection (phone, name+city+address, or name+geo)
+            dups = Cafe.find_potential_duplicates(
+                name=name, city=city, address=address, phone=phone, latitude=lat, longitude=lng
+            )
+            if dups.exists():
+                errors.append({'row': row_idx, 'error': f"Duplicate business: '{name}' already exists in '{city}'."})
                 continue
+
+            valid_types = dict(Cafe.BUSINESS_TYPE_CHOICES)
+            b_type = clean_row.get('business_type', 'cafe').lower() or 'cafe'
+            if b_type not in valid_types:
+                b_type = 'cafe'
+
+            valid_sources = dict(Cafe.DATA_SOURCE_CHOICES)
+            d_source = clean_row.get('data_source', 'public_directory').lower() or 'public_directory'
+            if d_source not in valid_sources:
+                d_source = 'public_directory'
+
+            ward_raw = clean_row.get('ward_number', '')
+            ward_num = int(ward_raw) if ward_raw.isdigit() and 1 <= int(ward_raw) <= 35 else None
 
             rows_to_create.append({
                 'name': name,
                 'address': address,
                 'city': city,
                 'district': district,
+                'municipality': clean_row.get('municipality', ''),
+                'ward_number': ward_num,
+                'business_type': b_type,
+                'subcategory': clean_row.get('subcategory', ''),
                 'latitude': lat,
                 'longitude': lng,
                 'price_range': price_range,
                 'phone': phone,
+                'email': clean_row.get('email', ''),
+                'website': clean_row.get('website', ''),
+                'social_facebook': clean_row.get('social_facebook', ''),
+                'social_instagram': clean_row.get('social_instagram', ''),
+                'data_source': d_source,
                 'tagline': tagline,
                 'description': description,
                 'is_sample_data': is_sample
@@ -1425,14 +1511,24 @@ class AdminCSVImportView(views.APIView):
                     Cafe.objects.create(
                         name=item['name'],
                         address=item['address'],
+                        municipality=item['municipality'],
+                        ward_number=item['ward_number'],
+                        business_type=item['business_type'],
+                        subcategory=item['subcategory'],
                         location=location,
                         latitude=item['latitude'],
                         longitude=item['longitude'],
                         price_range=item['price_range'],
                         phone=item['phone'],
+                        email=item['email'],
+                        website=item['website'],
+                        social_facebook=item['social_facebook'],
+                        social_instagram=item['social_instagram'],
+                        data_source=item['data_source'],
                         tagline=item['tagline'],
                         description=item['description'],
-                        verification_status='verified',
+                        listing_status='UNVERIFIED',
+                        verification_status='unverified',
                         publication_status='published',
                         is_sample_data=item['is_sample_data'],
                         source='CSV Admin Import'

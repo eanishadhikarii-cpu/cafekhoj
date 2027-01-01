@@ -2,7 +2,7 @@ from urllib.parse import urlparse
 from rest_framework import serializers
 from .models import (
     Category, Facility, Cafe, CafeFacility, CafePhoto, OpeningHour,
-    MenuCategory, MenuItem, CafeChangeRequest
+    MenuCategory, MenuItem, CafeChangeRequest, BusinessStatusHistory
 )
 from core.serializers import LocationSerializer, UserSerializer
 
@@ -57,6 +57,14 @@ class MenuCategorySerializer(serializers.ModelSerializer):
         fields = ['id', 'cafe', 'name', 'display_order', 'items']
 
 
+class BusinessStatusHistorySerializer(serializers.ModelSerializer):
+    changed_by_username = serializers.CharField(source='changed_by.username', read_only=True)
+
+    class Meta:
+        model = BusinessStatusHistory
+        fields = ['id', 'cafe', 'previous_status', 'new_status', 'changed_by', 'changed_by_username', 'reason', 'created_at']
+
+
 class CafeListSerializer(serializers.ModelSerializer):
     location = LocationSerializer(read_only=True)
     categories = CategorySerializer(many=True, read_only=True)
@@ -68,9 +76,13 @@ class CafeListSerializer(serializers.ModelSerializer):
     class Meta:
         model = Cafe
         fields = [
-            'id', 'cafe_code', 'name', 'slug', 'tagline', 'description', 'address', 'location',
+            'id', 'directory_uuid', 'cafe_code', 'name', 'slug',
+            'business_type', 'subcategory', 'tagline', 'description',
+            'address', 'municipality', 'ward_number', 'location',
             'latitude', 'longitude', 'phone', 'price_range', 'cover_image_url',
-            'average_rating', 'review_count', 'verification_status', 'publication_status',
+            'average_rating', 'review_count',
+            'listing_status', 'operational_status',
+            'verification_status', 'publication_status', 'data_source',
             'google_place_id', 'google_rating', 'google_user_ratings_total', 'google_maps_url',
             'google_sync_status',
             'categories', 'facilities', 'opening_hours', 'is_sample_data', 'is_favourited', 'distance_km',
@@ -87,19 +99,24 @@ class CafeDetailSerializer(serializers.ModelSerializer):
     menu_categories = MenuCategorySerializer(many=True, read_only=True)
     is_favourited = serializers.BooleanField(read_only=True, default=False)
     claimed_by_current_user = serializers.BooleanField(read_only=True, default=False)
+    verified_by_username = serializers.CharField(source='verified_by.username', read_only=True)
 
     class Meta:
         model = Cafe
         fields = [
-            'id', 'cafe_code', 'name', 'slug', 'tagline', 'description', 'address', 'location',
+            'id', 'directory_uuid', 'cafe_code', 'name', 'slug',
+            'business_type', 'subcategory', 'tagline', 'description',
+            'address', 'municipality', 'ward_number', 'location',
             'latitude', 'longitude', 'phone', 'email', 'website',
             'social_instagram', 'social_facebook', 'price_range',
+            'listing_status', 'operational_status',
             'verification_status', 'publication_status', 'cover_image_url', 'cover_image_public_id',
             'google_place_id', 'google_rating', 'google_user_ratings_total',
             'google_maps_url', 'google_sync_status', 'google_last_synced_at',
             'admin_notes', 'rejection_reason',
-            'average_rating', 'review_count', 'is_sample_data', 'source',
-            'last_verified_at', 'categories', 'facilities', 'photos',
+            'average_rating', 'review_count', 'is_sample_data', 'data_source', 'source',
+            'verified_by_username', 'last_verified_at', 'last_confirmed_at',
+            'categories', 'facilities', 'photos',
             'opening_hours', 'menu_categories', 'is_favourited', 'claimed_by_current_user',
             'created_at', 'updated_at'
         ]
@@ -116,12 +133,14 @@ class CafeWriteSerializer(serializers.ModelSerializer):
     class Meta:
         model = Cafe
         fields = [
-            'id', 'name', 'tagline', 'description', 'address', 'location',
+            'id', 'name', 'business_type', 'subcategory', 'tagline', 'description',
+            'address', 'municipality', 'ward_number', 'location',
             'latitude', 'longitude', 'phone', 'email', 'website',
             'social_instagram', 'social_facebook', 'price_range',
             'cover_image_url', 'cover_image_public_id', 'category_ids', 'facility_ids',
             'google_place_id',
             'google_rating', 'google_user_ratings_total', 'google_maps_url', 'google_sync_status',
+            'listing_status', 'operational_status', 'data_source',
             'verification_status', 'publication_status', 'is_sample_data'
         ]
         read_only_fields = [
@@ -155,14 +174,17 @@ class CafeWriteSerializer(serializers.ModelSerializer):
         if lng is not None and not (-180 <= float(lng) <= 180):
             raise serializers.ValidationError({'longitude': 'Longitude must be between -180 and 180.'})
 
-        # Non-admins cannot alter publication_status or verification_status directly
+        # Non-admins cannot alter publication_status, verification_status, listing_status, or operational_status directly
         if not is_admin:
-            if 'verification_status' in attrs:
-                attrs.pop('verification_status')
-            if 'publication_status' in attrs:
-                attrs.pop('publication_status')
-            if 'is_sample_data' in attrs:
-                attrs.pop('is_sample_data')
+            for protected_field in (
+                'verification_status',
+                'publication_status',
+                'listing_status',
+                'operational_status',
+                'data_source',
+                'is_sample_data',
+            ):
+                attrs.pop(protected_field, None)
         return attrs
 
 

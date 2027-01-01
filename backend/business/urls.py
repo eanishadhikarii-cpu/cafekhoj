@@ -13,6 +13,13 @@ from .views import (
     AdminSubscriptionRequestListView, AdminSubscriptionRequestReviewView,
     AdminSubscriptionHistoryListView,
 )
+from .directory_views import (
+    AdminDirectoryOverviewView, AdminDirectoryBusinessListCreateView,
+    AdminDirectoryBusinessDetailView, AdminDirectoryStatusTransitionView,
+    AdminDirectoryHistoryView, AdminDirectoryMergeView,
+    AdminDirectoryBulkStatusView, AdminDirectoryCSVExportView,
+    AdminDirectoryCSVTemplateView,
+)
 
 urlpatterns = [
     # Business Owner Portal
@@ -51,4 +58,15 @@ urlpatterns = [
     path('admin-api/subscriptions/requests/', AdminSubscriptionRequestListView.as_view(), name='admin-sub-requests'),
     path('admin-api/subscriptions/requests/<int:pk>/review/', AdminSubscriptionRequestReviewView.as_view(), name='admin-sub-request-review'),
     path('admin-api/subscriptions/history/', AdminSubscriptionHistoryListView.as_view(), name='admin-sub-history'),
+
+    # Master Business Directory (Admin)
+    path('admin-api/directory/overview/', AdminDirectoryOverviewView.as_view(), name='admin-dir-overview'),
+    path('admin-api/directory/businesses/', AdminDirectoryBusinessListCreateView.as_view(), name='admin-dir-businesses'),
+    path('admin-api/directory/businesses/<int:pk>/', AdminDirectoryBusinessDetailView.as_view(), name='admin-dir-business-detail'),
+    path('admin-api/directory/businesses/<int:pk>/status/', AdminDirectoryStatusTransitionView.as_view(), name='admin-dir-business-status'),
+    path('admin-api/directory/businesses/<int:pk>/history/', AdminDirectoryHistoryView.as_view(), name='admin-dir-business-history'),
+    path('admin-api/directory/businesses/<int:pk>/merge/', AdminDirectoryMergeView.as_view(), name='admin-dir-business-merge'),
+    path('admin-api/directory/bulk-status/', AdminDirectoryBulkStatusView.as_view(), name='admin-dir-bulk-status'),
+    path('admin-api/directory/export-csv/', AdminDirectoryCSVExportView.as_view(), name='admin-dir-export-csv'),
+    path('admin-api/directory/csv-template/', AdminDirectoryCSVTemplateView.as_view(), name='admin-dir-csv-template'),
 ]

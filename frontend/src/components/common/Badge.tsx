@@ -1,8 +1,9 @@
 import React from 'react';
-import { CheckCircle2, AlertCircle, Sparkles, Tag } from 'lucide-react';
+import { CheckCircle2, AlertCircle, Sparkles, Tag, ShieldCheck, Info } from 'lucide-react';
+import styles from './Badge.module.css';
 
 interface BadgeProps {
-  type: 'verified' | 'sample' | 'sponsored' | 'price' | 'status';
+  type: 'verified' | 'claimed' | 'unverified' | 'sample' | 'sponsored' | 'price' | 'status';
   text?: string;
   className?: string;
 }
@@ -10,9 +11,36 @@ interface BadgeProps {
 export const Badge: React.FC<BadgeProps> = ({ type, text, className = '' }) => {
   if (type === 'verified') {
     return (
-      <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-sage-100 text-sage-600 border border-sage-400/40 ${className}`}>
-        <CheckCircle2 className="w-3 h-3 text-sage-600" />
+      <span
+        title="Verified: business details and address confirmed by CafeKhoj administrators."
+        className={`${styles.badge} ${styles.verified} ${className}`}
+      >
+        <CheckCircle2 size={13} aria-hidden="true" />
         <span>Verified</span>
+      </span>
+    );
+  }
+
+  if (type === 'claimed') {
+    return (
+      <span
+        title="Claimed: ownership approved for this business; pending full verification."
+        className={`${styles.badge} ${styles.claimed} ${className}`}
+      >
+        <ShieldCheck size={13} aria-hidden="true" />
+        <span>Claimed</span>
+      </span>
+    );
+  }
+
+  if (type === 'unverified') {
+    return (
+      <span
+        title="Unverified: discovered in directory; details not yet confirmed by an administrator."
+        className={`${styles.badge} ${styles.unverified} ${className}`}
+      >
+        <Info size={12} aria-hidden="true" />
+        <span>Unverified</span>
       </span>
     );
   }
@@ -21,9 +49,9 @@ export const Badge: React.FC<BadgeProps> = ({ type, text, className = '' }) => {
     return (
       <span
         title="Sample demo record - not genuine customer feedback"
-        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-300/60 ${className}`}
+        className={`${styles.badge} ${styles.sample} ${className}`}
       >
-        <AlertCircle className="w-2.5 h-2.5 text-amber-600" />
+        <AlertCircle size={12} aria-hidden="true" />
         <span>Sample Data</span>
       </span>
     );
@@ -31,31 +59,26 @@ export const Badge: React.FC<BadgeProps> = ({ type, text, className = '' }) => {
 
   if (type === 'sponsored') {
     return (
-      <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-caramel/15 text-caramel border border-caramel/40 ${className}`}>
-        <Sparkles className="w-3 h-3 text-caramel" />
-        <span>Sponsored Placement</span>
+      <span className={`${styles.badge} ${styles.sponsored} ${className}`}>
+        <Sparkles size={13} aria-hidden="true" />
+        <span>Sponsored</span>
       </span>
     );
   }
 
   if (type === 'price') {
     const labels: Record<string, string> = {
-      budget: 'NPR Under 250',
+      budget: 'Budget · < NPR 250',
       moderate: 'NPR 250 - 600',
-      premium: 'NPR 600+',
+      premium: 'Premium · NPR 600+',
     };
     return (
-      <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-cream-200/60 text-espresso-700 border border-latte ${className}`}>
-        <Tag className="w-2.5 h-2.5 text-caramel" />
+      <span className={`${styles.badge} ${styles.price} ${className}`}>
+        <Tag size={12} aria-hidden="true" />
         <span>{labels[text || 'moderate'] || text}</span>
       </span>
     );
   }
 
-  return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-cream-200 text-espresso ${className}`}>
-      {text}
-    </span>
-  );
+  return <span className={`${styles.badge} ${styles.status} ${className}`}>{text}</span>;
 };
-

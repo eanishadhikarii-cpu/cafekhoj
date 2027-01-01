@@ -1,0 +1,87 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(32, 40, 32, 0.48);
+  backdrop-filter: blur(4px);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.drawer {
+  width: min(100vw, 380px);
+  height: 100%;
+  background: var(--ck-surface);
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--ck-shadow-lg);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--ck-border);
+}
+
+.title {
+  font-family: var(--ck-font-display);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--ck-text);
+  margin: 0;
+}
+
+.closeBtn {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--ck-border);
+  background: var(--ck-bg);
+  color: var(--ck-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.footer {
+  padding: 14px 20px;
+  border-top: 1px solid var(--ck-border);
+  display: flex;
+  gap: 10px;
+}
+
+.clearBtn {
+  flex: 1;
+  min-height: 44px;
+  border-radius: var(--ck-radius-pill);
+  border: 1px solid var(--ck-border-strong);
+  background: var(--ck-surface);
+  color: var(--ck-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.applyBtn {
+  flex: 2;
+  min-height: 44px;
+  border-radius: var(--ck-radius-pill);
+  border: none;
+  background: var(--ck-primary);
+  color: #FFFFFF;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}

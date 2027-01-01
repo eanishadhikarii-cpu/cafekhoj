@@ -91,14 +91,22 @@ export interface MenuCategory {
   items: MenuItem[];
 }
 
+export type ListingStatus = 'UNVERIFIED' | 'CLAIMED' | 'VERIFIED';
+export type OperationalStatus = 'ACTIVE' | 'TEMPORARILY_CLOSED' | 'PERMANENTLY_CLOSED' | 'ARCHIVED';
+
 export interface Cafe {
   id: number;
+  directory_uuid?: string;
   cafe_code?: string;
   name: string;
   slug: string;
+  business_type?: string;
+  subcategory?: string;
   tagline?: string;
   description: string;
   address: string;
+  municipality?: string;
+  ward_number?: number | null;
   location: Location;
   latitude: number | string;
   longitude: number | string;
@@ -108,8 +116,13 @@ export interface Cafe {
   social_instagram?: string;
   social_facebook?: string;
   price_range: 'budget' | 'moderate' | 'premium';
+  listing_status?: ListingStatus;
+  operational_status?: OperationalStatus;
   verification_status: 'unverified' | 'pending' | 'pending_verification' | 'verified' | 'verification_rejected' | 'temp_closed' | 'permanently_closed' | 'archived';
   publication_status: 'draft' | 'pending_review' | 'approved' | 'published' | 'rejected' | 'suspended' | 'archived';
+  data_source?: string;
+  verified_by_username?: string | null;
+  last_confirmed_at?: string | null;
   cover_image_url?: string;
   cover_image_public_id?: string;
   average_rating: number | string;
